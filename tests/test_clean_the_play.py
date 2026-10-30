@@ -1,0 +1,122 @@
+"""Clean the Play: the pieces that decide what a bar becomes, on tiny synthetic inputs (no MIDI or score files).
+
+  * score parsing: pickup bar length, bar starts, tie merging, 2/4 and felt beats, spelling from the score;
+  * markers split a file into takes and are never notes;
+  * the aligner follows a melody played an octave down and calls a repeated top note an extra;
+  * slot resolution: an extra moves to a free eighth, or merges when none is free.
+
+Run:  python3 -m unittest discover -s tests -v     (from the repo root; needs mido, see requirements.txt)
+"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "py scripts" / "clean_the_play"))
+import align_lib  # noqa: E402
+import markers  # noqa: E402
+import transcribe  # noqa: E402
+
+SCORE = """<?xml version="1.0"?><score-partwise version="4.0"><part-list/><part id="P1">
+<measure number="X1" implicit="yes"><attributes><divisions>4</divisions><key><fifths>-1</fifths></key>
+<time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>3</duration></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration></note></measure>
+<measure number="2"><note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><tie type="start"/></note></measure>
+<measure number="3"><note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><tie type="stop"/></note></measure>
+<measure number="4"><note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration></note></measure>
+</part></score-partwise>"""
+
+
+def score():
+    d = tempfile.mkdtemp()
+    p = Path(d) / "s.xml"
+    p.write_text(SCORE)
+    return align_lib.parse_score(str(p))
+
+
+class ScoreParsing(unittest.TestCase):
+    def test_pickup_meter_ties_and_spelling(self):
+        root, part, ms, flat, fim, info = score()
+        self.assertEqual([m["len"] for m in ms], [1.0, 2.0, 2.0, 2.0])
+        self.assertEqual([m["start"] for m in ms], [0.0, 1.0, 3.0, 5.0])
+        self.assertTrue(ms[0]["implicit"])
+        self.assertEqual(ms[0]["label"], "pickup")
+        self.assertEqual([len(m["attacks"]) for m in ms], [2, 1, 0, 1])      # tied bar has no attack
+        self.assertEqual(flat[2]["dur"], 4.0)                                # the tie is one attack of 4 beats
+        self.assertEqual(info["spell"][10], ("B", -1))                       # spelled as the score spells it
+        self.assertEqual(info["fifths"], -1)
+
+    def test_felt_beat(self):
+        f = align_lib.felt_len
+        self.assertEqual((f(4, 4), f(3, 4), f(2, 4), f(2, 2)), (1.0, 1.0, 1.0, 2.0))
+        self.assertEqual((f(6, 8), f(12, 8), f(3, 8)), (1.5, 1.5, 0.5))
+
+
+class Markers(unittest.TestCase):
+    def n(self, t, p):
+        return (t, t + 0.1, p, 60)
+
+    def test_marker_splits_takes_and_is_removed(self):
+        notes = [self.n(1, 57), self.n(2, 60), self.n(10, 102), self.n(10.01, 104), self.n(10.02, 106),
+                 self.n(10.3, 102), self.n(12, 57)]
+        takes, _ = markers.split_takes(notes)
+        self.assertEqual([[x[2] for x in t] for t in takes], [[57, 60], [57]])
+
+    def test_edges_make_no_empty_takes_and_stray_high_note_is_not_a_marker(self):
+        hi = [self.n(0, 102), self.n(0.01, 104), self.n(0.02, 106)]
+        takes, _ = markers.split_takes(hi + [self.n(1, 57)] + hi)
+        self.assertEqual(len(takes), 1)
+        takes, log = markers.split_takes([self.n(1, 57), self.n(5, 104), self.n(9, 60)])
+        self.assertEqual(len(takes), 1)
+        self.assertTrue(any("stray" in l for l in log))
+
+
+class Alignment(unittest.TestCase):
+    def test_octave_down_melody_with_a_restruck_note(self):
+        _, _, ms, flat, fim, _ = score()
+        # melody A4 Bb4 D5 C5 played an octave down; the held D is struck again later
+        notes = [(1.0, 1.4, 57, 60), (2.0, 2.4, 58, 60), (3.0, 3.4, 62, 60), (4.0, 4.4, 62, 60), (6.0, 6.4, 60, 60)]
+        cl = align_lib.make_clusters(notes)
+        best = min(((align_lib.align(cl, flat, fim, off), off) for off in (-24, -12, 0, 12)), key=lambda r: r[0][0])
+        (cost, path), off = best
+        self.assertEqual(off, -12)
+        self.assertEqual(sum(1 for k, e in path if e == 1), 1)                # one D is an extra (either one: a tie)
+        A = transcribe.analyse_take(cl, flat, off, cost, path, 0)
+        self.assertEqual(sorted(A["kof"]), [0, 1, 2, 4])                      # the FIRST D strike is the melody note
+        self.assertEqual(A["free_extras"], [3])
+
+
+class Slots(unittest.TestCase):
+    def ex(self, start, true, pitches=(55,)):
+        return dict(start=start, true=true, pitches=list(pitches), kind="extra", top_on=0, top_off=1)
+
+    def test_extra_moves_to_a_free_eighth(self):
+        mel = [dict(start=0.0, pitches=[62], kind="melody")]
+        kept, notes = transcribe.resolve_slots([self.ex(0.0, 0.2)], mel, 2.0)
+        self.assertEqual((kept[0]["start"], kept[0]["moved_from"], notes), (0.5, 0.0, []))
+
+    def test_extra_merges_when_no_slot_is_free(self):
+        mel = [dict(start=0.0, pitches=[62], kind="melody"), dict(start=0.5, pitches=[64], kind="melody")]
+        kept, notes = transcribe.resolve_slots([self.ex(0.0, 0.2, (50,))], mel, 0.5 + 0.5)
+        self.assertEqual(kept, [])
+        self.assertEqual(mel[0]["pitches"], [50, 62])
+        self.assertEqual(len(notes), 1)
+
+    def test_pre_strike_merges_into_its_melody_chord_without_going_above_it(self):
+        mel = [dict(start=0.0, pitches=[50, 62], kind="melody")]
+        pre = dict(self.ex(0.0, 0.0, (55, 66)), pre=True)
+        kept, notes = transcribe.resolve_slots([pre], mel, 2.0)
+        self.assertEqual((kept, mel[0]["pitches"]), ([], [50, 55, 62]))
+
+
+class Writing(unittest.TestCase):
+    def test_legal_split_covers_long_bars(self):
+        for d in (1, 5, 7, 16, 24, 32, 40):
+            self.assertEqual(sum(transcribe.legal_split(d)), d)
+        self.assertTrue(all(v in transcribe.TYPE for v in transcribe.legal_split(40)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,191 @@
+"""Melody-anchored alignment of a live MIDI performance to a melody score (MusicXML).
+
+Stages: parse_score -> make_clusters -> align (DP over pitch sequence with restarts/skips/extras)
+
+Project: Clean the Play (melody-anchored MIDI transcription)
+Status: active
+Needs: stdlib only (reads the benchmark MusicXML; sibling notes_lib needs mido)
+"""
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from notes_lib import read_notes, nn  # noqa: E402
+
+BASE = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+
+
+# --------------------------------------------------------------------------- score
+def felt_len(beats, beat_type):
+    """Felt beat in quarter-note units (brief 6b)."""
+    unit = 4.0 / beat_type
+    if beat_type >= 8 and beats > 3 and beats % 3 == 0:
+        return 3 * unit
+    return unit
+
+
+def parse_score(xml_path):
+    """Return (root, part, measures, flat, first_in_measure, info).
+
+    measure: dict(number, label, implicit, attacks, elem, start, len, beats, beat_type, fifths, felt)
+      start / len are in quarter-note units; an implicit (pickup) bar is as long as its content.
+    attack: dict(pos (quarter beats from bar start), midi, dur (beats, ties merged), hidden)
+    info: dict(spell={pitch class: (step, alter)} as spelled in the score, fifths, divisions)
+    Chord symbols (<harmony>) are ignored.
+    """
+    root = ET.parse(xml_path).getroot()
+    part = root.find('part')
+    measures = []
+    last_attack = None
+    divisions = beats = beat_type = fifths = None
+    spell = {}
+    start = 0.0
+    for m in part.findall('measure'):
+        at = m.find('attributes')
+        if at is not None:
+            if at.find('divisions') is not None:
+                divisions = int(at.find('divisions').text)
+            if at.find('time/beats') is not None:
+                beats = int(at.find('time/beats').text)
+                beat_type = int(at.find('time/beat-type').text)
+            if at.find('key/fifths') is not None:
+                fifths = int(at.find('key/fifths').text)
+        if divisions != 4:
+            raise SystemExit(f"benchmark uses divisions={divisions}; only divisions=4 is supported")
+        implicit = m.get('implicit') == 'yes'
+        pos = 0
+        attacks = []
+        for n in m.findall('note'):
+            dur = int(n.find('duration').text)
+            if n.find('rest') is not None:
+                pos += dur
+                continue
+            step = n.find('pitch/step').text
+            alt = n.find('pitch/alter')
+            alt = int(alt.text) if alt is not None else 0
+            octv = int(n.find('pitch/octave').text)
+            midi = 12 * (octv + 1) + BASE[step] + alt
+            spell.setdefault(midi % 12, (step, alt))
+            ties = [t.get('type') for t in n.findall('tie')]
+            nh = n.find('notehead')
+            hidden = nh is not None and nh.text == 'none'
+            if 'stop' in ties and last_attack is not None:
+                last_attack['dur'] += dur / 4.0
+            else:
+                last_attack = dict(pos=pos / 4.0, midi=midi, dur=dur / 4.0, hidden=hidden)
+                attacks.append(last_attack)
+            pos += dur
+        length = pos / 4.0 if implicit else beats * 4.0 / beat_type
+        num = m.get('number')
+        measures.append(dict(number=num, label='pickup' if implicit else num, implicit=implicit,
+                             attacks=attacks, elem=m, start=start, len=length, beats=beats,
+                             beat_type=beat_type, fifths=fifths, felt=felt_len(beats, beat_type)))
+        start += length
+    flat = []
+    for mi, m in enumerate(measures):
+        for a in m['attacks']:
+            flat.append(dict(a, measure=m['label'], mi=mi, beat=m['start'] + a['pos']))
+    first_in_measure = [False] * len(flat)
+    seen = set()
+    for i, a in enumerate(flat):
+        if a['measure'] not in seen:
+            seen.add(a['measure'])
+            first_in_measure[i] = True
+    info = dict(spell=spell, fifths=measures[0]['fifths'], divisions=divisions)
+    return root, part, measures, flat, first_in_measure, info
+
+
+# --------------------------------------------------------------------------- clusters
+def make_clusters(notes, window=0.10):
+    """Group note-ons whose onset lies within `window` s of the cluster's first onset."""
+    clusters = []
+    for n in sorted(notes):
+        if clusters and n[0] - clusters[-1]['t0'] < window:
+            clusters[-1]['notes'].append(n)
+        else:
+            clusters.append(dict(t0=n[0], notes=[n]))
+    for c in clusters:
+        c['top'] = max(x[2] for x in c['notes'])
+        top_note = max(c['notes'], key=lambda x: x[2])
+        c['top_on'] = top_note[0]
+        c['top_off'] = top_note[1]
+        c['vmax'] = max(x[3] for x in c['notes'])
+    return clusters
+
+
+# --------------------------------------------------------------------------- alignment
+INF = 1e9
+
+
+def trans_cost(kp, k, first_in_measure):
+    d = k - kp
+    if d == 1:
+        return 0.0
+    if d == 2:
+        return 2.5
+    if d == 3:
+        return 4.5
+    if d == 0:
+        return INF
+    return 6.0 + (0.0 if first_in_measure[k] else 2.0)
+
+
+def emit_cost(top, q, off):
+    t = top - off
+    if t == q:
+        return 0.0
+    if (t - q) % 12 == 0:
+        return 1.5
+    return 4.0
+
+
+EXTRA_COST = 3.0
+
+
+def align(clusters, flat, first_in_measure, off):
+    N, K = len(clusters), len(flat)
+    # dp[j][k][e]
+    dp = [[[INF, INF] for _ in range(K)] for _ in range(N)]
+    par = [[[None, None] for _ in range(K)] for _ in range(N)]
+    for k in range(K):
+        sc = 0.0 if k == 0 else 6.0 + (0.0 if first_in_measure[k] else 2.0)
+        dp[0][k][0] = sc + emit_cost(clusters[0]['top'], flat[k]['midi'], off)
+        par[0][k][0] = None
+    for j in range(1, N):
+        top = clusters[j]['top']
+        for k in range(K):
+            # extra: stays on k
+            for e in (0, 1):
+                v = dp[j - 1][k][e] + EXTRA_COST
+                if v < dp[j][k][1]:
+                    dp[j][k][1] = v
+                    par[j][k][1] = (k, e)
+            # match at k
+            ec = emit_cost(top, flat[k]['midi'], off)
+            best, bp = INF, None
+            for kp in range(K):
+                tc = trans_cost(kp, k, first_in_measure)
+                if tc >= INF:
+                    continue
+                for e in (0, 1):
+                    v = dp[j - 1][kp][e] + tc
+                    if v < best:
+                        best, bp = v, (kp, e)
+            dp[j][k][0] = best + ec
+            par[j][k][0] = bp
+    # best end
+    best, bs = INF, None
+    for k in range(K):
+        for e in (0, 1):
+            if dp[N - 1][k][e] < best:
+                best, bs = dp[N - 1][k][e], (k, e)
+    path = [None] * N
+    k, e = bs
+    for j in range(N - 1, -1, -1):
+        path[j] = (k, e)
+        p = par[j][k][e]
+        if p is None:
+            break
+        k, e = p
+    return best, path
