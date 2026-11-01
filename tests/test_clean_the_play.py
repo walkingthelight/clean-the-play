@@ -48,6 +48,15 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual(info["spell"][10], ("B", -1))                       # spelled as the score spells it
         self.assertEqual(info["fifths"], -1)
 
+    def test_stacked_notes_in_the_benchmark_are_refused(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / "s.xml"
+        p.write_text(SCORE.replace("<duration>8</duration></note></measure>\n</part>",
+                                   "<duration>8</duration></note><note><chord/><pitch><step>E</step><octave>5</octave></pitch>"
+                                   "<duration>8</duration></note></measure>\n</part>"))
+        with self.assertRaises(SystemExit):
+            align_lib.parse_score(str(p))
+
     def test_felt_beat(self):
         f = align_lib.felt_len
         self.assertEqual((f(4, 4), f(3, 4), f(2, 4), f(2, 2)), (1.0, 1.0, 1.0, 2.0))

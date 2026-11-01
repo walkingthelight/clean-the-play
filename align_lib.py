@@ -32,7 +32,7 @@ def parse_score(xml_path):
       start / len are in quarter-note units; an implicit (pickup) bar is as long as its content.
     attack: dict(pos (quarter beats from bar start), midi, dur (beats, ties merged), hidden)
     info: dict(spell={pitch class: (step, alter)} as spelled in the score, fifths, divisions)
-    Chord symbols (<harmony>) are ignored.
+    Chord symbols (<harmony>) are ignored. Stacked notes (<chord/>) are refused: the benchmark is one line.
     """
     root = ET.parse(xml_path).getroot()
     part = root.find('part')
@@ -57,6 +57,9 @@ def parse_score(xml_path):
         pos = 0
         attacks = []
         for n in m.findall('note'):
+            if n.find('chord') is not None:
+                raise SystemExit(f"benchmark bar {m.get('number')} has stacked notes (<chord/>); the benchmark "
+                                 "must be a single melodic line: remove the stacked notes and run again")
             dur = int(n.find('duration').text)
             if n.find('rest') is not None:
                 pos += dur
