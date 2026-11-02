@@ -408,7 +408,7 @@ def strip_layout(el):
 
 
 def legal_split(d):
-    """Split a duration in divisions (quarter=4) into legal note values."""
+    """Split a duration in sixteenths (quarter=4) into legal note values; callers scale to the score's divisions."""
     vals = [32, 24, 16, 12, 8, 6, 4, 3, 2, 1]
     out = []
     while d > 0:
@@ -424,7 +424,7 @@ TYPE = {1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6
         8: ('half', 0), 12: ('half', 1), 16: ('whole', 0), 24: ('whole', 1), 32: ('breve', 0)}
 
 
-def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False):
+def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False, div=4):
     first = True
     for p in pitches:
         n = ET.SubElement(parent, 'note')
@@ -437,7 +437,7 @@ def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False):
             ET.SubElement(pe, 'alter').text = str(alter)
         # octave belongs to the written letter (B#/Cb cross the octave line)
         ET.SubElement(pe, 'octave').text = str((p - alter) // 12 - 1)
-        ET.SubElement(n, 'duration').text = str(dur)
+        ET.SubElement(n, 'duration').text = str(dur * div // 4)
         if tie_stop:
             ET.SubElement(n, 'tie').set('type', 'stop')
         if tie_start:
@@ -456,10 +456,10 @@ def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False):
         first = False
 
 
-def rest_el(parent, dur):
+def rest_el(parent, dur, div=4):
     n = ET.SubElement(parent, 'note')
     ET.SubElement(n, 'rest')
-    ET.SubElement(n, 'duration').text = str(dur)
+    ET.SubElement(n, 'duration').text = str(dur * div // 4)
     ET.SubElement(n, 'voice').text = '1'
     ty, dots = TYPE[dur]
     ET.SubElement(n, 'type').text = ty
@@ -476,7 +476,7 @@ def words_dir(parent, text, placement='below'):
     w.text = text
 
 
-def attributes_el(m, prev, first, clef_octave=None):
+def attributes_el(m, prev, first, clef_octave=None, div=4):
     """<attributes> for a bar, or None when nothing changes from `prev` (a measure dict).
     First bar of the part gets divisions and clef as well."""
     key_changed = first or prev['fifths'] != m['fifths']
@@ -485,7 +485,7 @@ def attributes_el(m, prev, first, clef_octave=None):
         return None
     at = ET.Element('attributes')
     if first:
-        ET.SubElement(at, 'divisions').text = '4'
+        ET.SubElement(at, 'divisions').text = str(div)
     if key_changed:
         ET.SubElement(ET.SubElement(at, 'key'), 'fifths').text = str(m['fifths'])
     if time_changed:
@@ -501,13 +501,13 @@ def attributes_el(m, prev, first, clef_octave=None):
     return at
 
 
-def piano_measure(num, m, inst, label_note, spell, prev, first):
+def piano_measure(num, m, inst, label_note, spell, prev, first, div=4):
     """m: the benchmark measure this bar copies (its length and meter apply)."""
     me = ET.Element('measure')
     me.set('number', str(num))
     if m['implicit']:
         me.set('implicit', 'yes')
-    at = attributes_el(m, prev, first, clef_octave=-1)
+    at = attributes_el(m, prev, first, clef_octave=-1, div=div)
     if at is not None:
         me.append(at)
     texts = []
@@ -524,23 +524,27 @@ def piano_measure(num, m, inst, label_note, spell, prev, first):
         n = ET.SubElement(me, 'note')
         r = ET.SubElement(n, 'rest')
         r.set('measure', 'yes')
-        ET.SubElement(n, 'duration').text = str(total)
+        ET.SubElement(n, 'duration').text = str(total * div // 4)
         ET.SubElement(n, 'voice').text = '1'
         return me
     pos = 0
-    for e in inst['events']:
-        s = int(round(e['start'] * 4))
-        d = int(round(e['dur'] * 4))
+    evs = inst['events']
+    for i, e in enumerate(evs):
+        s = max(pos, int(round(e['start'] * 4)))
+        # round the end point, not the length, so rounding never makes a note overrun or leave a bar short
+        end = int(round((e['start'] + e['dur']) * 4))
+        nxt = int(round(evs[i + 1]['start'] * 4)) if i + 1 < len(evs) else total
+        d = max(1, min(end, nxt, total) - s)
         if s > pos:
             for v in legal_split(s - pos):
-                rest_el(me, v)
+                rest_el(me, v, div)
         parts = legal_split(d)
         for i, v in enumerate(parts):
-            note_el(me, e['pitches'], v, spell, tie_start=i < len(parts) - 1, tie_stop=i > 0)
+            note_el(me, e['pitches'], v, spell, tie_start=i < len(parts) - 1, tie_stop=i > 0, div=div)
         pos = s + d
     if pos < total:
         for v in legal_split(total - pos):
-            rest_el(me, v)
+            rest_el(me, v, div)
     return me
 
 
@@ -565,6 +569,9 @@ def drop_ties(mel, kind):
 
 def build_score(measures, insts, title, info):
     spell = make_spell(info)
+    # the output needs a sixteenth to be a whole number of divisions: double the benchmark's when it is not
+    src_div = info['divisions']
+    out_div = src_div if src_div % 4 == 0 else src_div * 2
     sc = ET.Element('score-partwise')
     sc.set('version', '4.0')
     work = ET.SubElement(sc, 'work')
@@ -596,6 +603,9 @@ def build_score(measures, insts, title, info):
         mel = copy.deepcopy(src)
         strip_layout(mel)
         mel.set('number', str(i))
+        if out_div != src_div:
+            for dur_el in mel.iter('duration'):
+                dur_el.text = str(int(dur_el.text) * out_div // src_div)
         # P1 is a melody-only copy: no layout, repeats/endings, chord symbols or repeated attributes/tempo
         for tag in ('print', 'barline', 'attributes', 'harmony'):
             for e in mel.findall(tag):
@@ -603,7 +613,7 @@ def build_score(measures, insts, title, info):
         for d in mel.findall('direction'):
             if is_tempo_dir(d):
                 mel.remove(d)
-        at = attributes_el(m, prev, first)
+        at = attributes_el(m, prev, first, div=out_div)
         if at is not None:
             if first and first_clef is not None:
                 at.remove(at.find('clef'))
@@ -630,7 +640,7 @@ def build_score(measures, insts, title, info):
             label = 'pickup' if i > 1 else None
         elif str(inst['score_m']) != str(i):
             label = f"= score m.{inst['score_m']}"
-        p2.append(piano_measure(i, m, inst, label, spell, prev, first))
+        p2.append(piano_measure(i, m, inst, label, spell, prev, first, div=out_div))
         prev = m
     return sc
 

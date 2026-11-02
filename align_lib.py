@@ -38,7 +38,7 @@ def parse_score(xml_path):
     part = root.find('part')
     measures = []
     last_attack = None
-    divisions = beats = beat_type = fifths = None
+    divisions = beats = beat_type = fifths = div0 = None
     spell = {}
     start = 0.0
     for m in part.findall('measure'):
@@ -51,8 +51,10 @@ def parse_score(xml_path):
                 beat_type = int(at.find('time/beat-type').text)
             if at.find('key/fifths') is not None:
                 fifths = int(at.find('key/fifths').text)
-        if divisions != 4:
-            raise SystemExit(f"benchmark uses divisions={divisions}; only divisions=4 is supported")
+        if div0 is None:
+            div0 = divisions
+        if divisions != div0 or divisions % 2:
+            raise SystemExit(f"benchmark divisions={divisions}: must be even and constant (first bar has {div0})")
         implicit = m.get('implicit') == 'yes'
         pos = 0
         attacks = []
@@ -74,12 +76,12 @@ def parse_score(xml_path):
             nh = n.find('notehead')
             hidden = nh is not None and nh.text == 'none'
             if 'stop' in ties and last_attack is not None:
-                last_attack['dur'] += dur / 4.0
+                last_attack['dur'] += dur / divisions
             else:
-                last_attack = dict(pos=pos / 4.0, midi=midi, dur=dur / 4.0, hidden=hidden)
+                last_attack = dict(pos=pos / divisions, midi=midi, dur=dur / divisions, hidden=hidden)
                 attacks.append(last_attack)
             pos += dur
-        length = pos / 4.0 if implicit else beats * 4.0 / beat_type
+        length = pos / divisions if implicit else beats * 4.0 / beat_type
         num = m.get('number')
         measures.append(dict(number=num, label='pickup' if implicit else num, implicit=implicit,
                              attacks=attacks, elem=m, start=start, len=length, beats=beats,
