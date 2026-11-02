@@ -57,6 +57,19 @@ class ScoreParsing(unittest.TestCase):
         with self.assertRaises(SystemExit):
             align_lib.parse_score(str(p))
 
+    def test_divisions_six_with_triplets_parse_to_quarter_beats(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / "s.xml"
+        p.write_text('<?xml version="1.0"?><score-partwise version="4.0"><part-list/><part id="P1"><measure number="1">'
+                     '<attributes><divisions>6</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time></attributes>'
+                     '<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration></note>'
+                     '<note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration></note>'
+                     '<note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration></note></measure></part></score-partwise>')
+        _, _, ms, flat, _, info = align_lib.parse_score(str(p))
+        self.assertEqual(ms[0]["len"], 2.0)
+        self.assertEqual([round(a["pos"], 4) for a in flat], [0.0, 0.6667, 1.3333])
+        self.assertEqual(info["divisions"], 6)
+
     def test_felt_beat(self):
         f = align_lib.felt_len
         self.assertEqual((f(4, 4), f(3, 4), f(2, 4), f(2, 2)), (1.0, 1.0, 1.0, 2.0))
