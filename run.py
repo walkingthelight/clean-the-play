@@ -71,7 +71,7 @@ def discover_batch(folder):
             problems.append(f"{b}: benchmark name must end in _benchmark.mxl")
             continue
         prefix = stem[:-len('_benchmark')]
-        pat = re.compile(re.escape(prefix) + r'_play\d*$')
+        pat = re.compile(re.escape(prefix) + r'_play\d*$', re.IGNORECASE)    # case-insensitive, as macOS filenames are
         mine = [m for m in mids if pat.match(os.path.splitext(m)[0])]
         if not mine:
             problems.append(f"{b}: no matching {prefix}_play.mid")
