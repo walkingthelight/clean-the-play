@@ -6,6 +6,12 @@ Usage: python3 "py scripts/clean_the_play/run.py" [FOLDER]                  (def
           (defaults: FOLDER pa.paths.CLEAN_THE_PLAY_BATCH; OUT pa.paths.CLEAN_THE_PLAY_PROJECT; DIR pa.paths.CLEAN_THE_PLAY_REPORTS,
            or OUT when --out is given)
 
+Pending (the normal way): python3 "py scripts/clean_the_play/run.py" --pending [--list] [PLAYS [BENCHMARKS]] [--out OUT] [--reports DIR] [--log FILE]
+  Reads the processing log (pa.paths.CLEAN_THE_PLAY_LOG), finds the plays in PLAYS (default working files/_plays) that are not in it,
+  pairs each with <song>_benchmark.mxl in BENCHMARKS (default working files/_benchmarks), transcribes them, and adds a log row per play.
+  --list only shows what is pending. Plays with no benchmark yet wait; nothing is written for them. Reports are dated
+  (<benchmark stem>_transcription_report_<date>.md) so a later run for the same benchmark does not overwrite an earlier one.
+
 Single set: FOLDER's top level holds exactly one benchmark .mxl and any number of .mid/.midi takes. Subfolders
 are archives of finished work and are never read. Writes, into FOLDER:
   <midi stem>_transcribed.mxl           one per MIDI file
@@ -19,6 +25,7 @@ Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
 Needs: pip: mido; pa.paths
 """
+import datetime
 import os
 import re
 import sys
@@ -33,6 +40,7 @@ from pa import paths  # noqa: E402
 from align_lib import parse_score  # noqa: E402
 from transcribe import analyse_file, build_instances, build_score, write_xml  # noqa: E402
 from report import make_report, take_spans  # noqa: E402
+import ledger  # noqa: E402
 
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
              '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'
@@ -86,16 +94,23 @@ def discover_batch(folder):
 
 
 def process_set(folder, bench, mids, out_dir, report_dir=None):
+    process_paths(os.path.join(folder, bench), [os.path.join(folder, m) for m in mids], out_dir, report_dir)
+
+
+def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=None):
+    """Transcribe each play against one benchmark. Returns one dict per play (name, bars, skipped, output)
+    and writes the report to report_path (default <report_dir>/<benchmark stem>_transcription_report.md)."""
     report_dir = report_dir or out_dir
-    bstem = os.path.splitext(bench)[0]
-    results = []
+    bstem = os.path.splitext(os.path.basename(bench_path))[0]
+    results, stats = [], []
     with tempfile.TemporaryDirectory() as tmp:
-        root, part, measures, flat, fim, info = parse_score(unpack_score(os.path.join(folder, bench), tmp))
+        root, part, measures, flat, fim, info = parse_score(unpack_score(bench_path, tmp))
         title = root.find('work/work-title')
         title = title.text if title is not None else bstem
-        for mf in mids:
+        for mp in play_paths:
+            mf = os.path.basename(mp)
             stem = os.path.splitext(mf)[0]
-            off, As, flog = analyse_file(os.path.join(folder, mf), flat, fim)
+            off, As, flog = analyse_file(mp, flat, fim)
             insts, log, takes = [], list(flog), []
             for A in As:
                 ins, stray = build_instances(A, flat, measures)
@@ -105,6 +120,7 @@ def process_set(folder, bench, mids, out_dir, report_dir=None):
             results.append(dict(stem=stem, insts=insts, off=off, takes=takes, log=log))
             if not insts:
                 print(f"{stem}: nothing aligned; no output written")
+                stats.append(dict(play=mf, bars=0, skipped=0, output=""))
                 continue
             sc = build_score(measures, insts, f"{title} - {stem} (live transcription)", info)
             xml_path = os.path.join(tmp, f"{stem}_transcribed.musicxml")
@@ -114,29 +130,90 @@ def process_set(folder, bench, mids, out_dir, report_dir=None):
                 z.write(xml_path, f"{stem}_transcribed.musicxml")
             n_ok = sum(1 for x in insts if x['ok'])
             print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, octave {off}, {len(As)} take(s)")
-    rep = os.path.join(report_dir, f"{bstem}_transcription_report.md")
+            stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{stem}_transcribed.mxl"))
+    rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:
         f.write(make_report(bstem, measures, results))
     print("report:", rep)
+    return stats
+
+
+def dated_report_path(report_dir, bench_file, today):
+    """<benchmark stem>_transcription_report_<date>.md; a second run on the same day gets _2, _3, ..."""
+    stem = os.path.splitext(bench_file)[0]
+    path = os.path.join(report_dir, f"{stem}_transcription_report_{today}.md")
+    n = 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(report_dir, f"{stem}_transcription_report_{today}_{n}.md")
+    return path
+
+
+def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_dir):
+    rows = ledger.read_log(log_path)
+    todo, waiting, misnamed, changed = ledger.find_pending(plays_dir, benchmarks_dir, rows)
+    n = sum(len(v) for v in todo.values())
+    print(f"log: {log_path} ({len(rows)} play(s) processed)")
+    print(f"pending: {n} play(s) across {len(todo)} benchmark(s)")
+    for b, plays in sorted(todo.items()):
+        print(f"  {b}: {', '.join(plays)}")
+    for play, need in waiting:
+        print(f"  waiting for a benchmark: {play} (needs {need} in {benchmarks_dir})")
+    for play in misnamed:
+        print(f"  not named <song>_play[N].mid, so not paired: {play}")
+    for play in changed:
+        print(f"  note: {play} has a log row but different content; treated as new")
+    if list_only or not todo:
+        return
+    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(report_dir, exist_ok=True)
+    print(f"outputs to {out_dir}\nreports to {report_dir}")
+    now = datetime.datetime.now()
+    for i, (bench, plays) in enumerate(sorted(todo.items()), 1):
+        print(f"\n[{i}/{len(todo)}] {bench}")
+        rep = dated_report_path(report_dir, bench, now.strftime('%Y-%m-%d'))
+        try:
+            stats = process_paths(os.path.join(benchmarks_dir, bench), [os.path.join(plays_dir, p) for p in plays],
+                                  out_dir, report_dir, report_path=rep)
+        except SystemExit as e:      # a refused benchmark stops that song only; its plays stay pending
+            print(f"  not processed (plays stay pending): {e}")
+            continue
+        ledger.append_rows(log_path, [dict(
+            **{"Processed": now.strftime('%Y-%m-%d %H:%M'), "Play": st['play'], "Benchmark": bench,
+               "Bars out": st['bars'], "Skipped": st['skipped'], "Output": st['output'] or "(none)",
+               "Report": os.path.basename(rep), "SHA": ledger.play_sha(os.path.join(plays_dir, st['play'])), "Note": ""})
+            for st in stats])
 
 
 def main():
     args = sys.argv[1:]
     batch = '--batch' in args
-    out = reports = None
-    for flag in ('--out', '--reports'):
+    pending = '--pending' in args
+    list_only = '--list' in args
+    out = reports = log = None
+    for flag in ('--out', '--reports', '--log'):
         if flag in args:
             k = args.index(flag)
             val = args[k + 1] if k + 1 < len(args) else sys.exit(f"{flag} needs a folder")
             del args[k:k + 2]
             if flag == '--out':
                 out = val
-            else:
+            elif flag == '--reports':
                 reports = val
-    args = [a for a in args if a != '--batch']
+            else:
+                log = val
+    args = [a for a in args if a not in ('--batch', '--pending', '--list')]
+    if pending:
+        out_dir = os.path.abspath(out or str(paths.CLEAN_THE_PLAY_PROJECT))
+        report_dir = os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS)))
+        plays_dir = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY_PLAYS))
+        bench_dir = os.path.abspath(args[1] if len(args) > 1 else str(paths.CLEAN_THE_PLAY_BENCHMARKS))
+        run_pending(list_only, out_dir, report_dir, os.path.abspath(log or str(paths.CLEAN_THE_PLAY_LOG)),
+                    plays_dir, bench_dir)
+        return
     if not batch:
-        if out or reports:
-            sys.exit("--out and --reports are for --batch runs; a single set writes into its own folder")
+        if out or reports or log:
+            sys.exit("--out, --reports and --log are for --batch / --pending runs; a single set writes into its own folder")
         folder = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY))
         bench, mids = discover(folder)
         reports = os.path.join(folder, '_reports')      # reports go to the _reports archive folder when there is one

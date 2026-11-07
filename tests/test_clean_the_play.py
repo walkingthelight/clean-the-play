@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py scripts" / "clean_the_play"))
 import align_lib  # noqa: E402
+import ledger  # noqa: E402
 import markers  # noqa: E402
 import transcribe  # noqa: E402
 
@@ -106,6 +107,42 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual(report.quality(26, 100), "26% skipped: shaky")
         self.assertEqual(report.quality(40, 100), "40% skipped: shaky")
         self.assertEqual(report.quality(41, 100), "41% skipped: bad")
+
+    def test_log_round_trip_and_pending_logic(self):
+        d = Path(tempfile.mkdtemp())
+        plays, benches = d / "plays", d / "benchmarks"
+        plays.mkdir(); benches.mkdir()
+        for f in ("a_benchmark.mxl", "B-c_benchmark.mxl"):
+            (benches / f).write_text("x")
+        for f, body in (("a_play.mid", "1"), ("a_play2.mid", "2"), ("b-C_play.mid", "3"),
+                        ("d_play.mid", "4"), ("odd name.mid", "5"), ("a_play3.mid", "6")):
+            (plays / f).write_text(body)
+        log = d / "log.md"
+        self.assertEqual(ledger.read_log(str(log)), [])
+        ledger.append_rows(str(log), [
+            {"Processed": "2026-11-07 10:00", "Play": "a_play.mid", "Benchmark": "a_benchmark.mxl", "Bars out": 10,
+             "Skipped": 1, "Output": "a_play_transcribed.mxl", "Report": "r.md", "SHA": ledger.play_sha(str(plays / "a_play.mid"))},
+            {"Processed": "2026-11-07 10:00", "Play": "a_play3.mid", "SHA": "deadbeef00"},      # same name, different content
+            {"Processed": "2026-11-01 00:00", "Play": "old-name.mid", "SHA": "", "Note": "backfilled"}])
+        rows = ledger.read_log(str(log))
+        self.assertEqual([r["Play"] for r in rows], ["a_play.mid", "a_play3.mid", "old-name.mid"])
+        self.assertEqual(rows[0]["Bars out"], "10")
+        ledger.append_rows(str(log), [])                                  # appending nothing keeps the file readable
+        todo, waiting, misnamed, changed = ledger.find_pending(str(plays), str(benches), ledger.read_log(str(log)))
+        self.assertEqual(todo, {"a_benchmark.mxl": ["a_play2.mid", "a_play3.mid"], "B-c_benchmark.mxl": ["b-C_play.mid"]})
+        self.assertEqual(waiting, [("d_play.mid", "d_benchmark.mxl")])
+        self.assertEqual(misnamed, ["odd name.mid"])
+        self.assertEqual(changed, ["a_play3.mid"])
+        self.assertTrue(ledger.is_processed(rows, "old-name.mid", "anything"))   # no hash: matched by name
+
+    def test_dated_report_names_do_not_overwrite(self):
+        import run
+        d = tempfile.mkdtemp()
+        p1 = run.dated_report_path(d, "x_benchmark.mxl", "2026-11-07")
+        self.assertTrue(p1.endswith("x_benchmark_transcription_report_2026-11-07.md"))
+        Path(p1).write_text("x")
+        p2 = run.dated_report_path(d, "x_benchmark.mxl", "2026-11-07")
+        self.assertTrue(p2.endswith("_2026-11-07_2.md"))
 
     def test_felt_beat(self):
         f = align_lib.felt_len
