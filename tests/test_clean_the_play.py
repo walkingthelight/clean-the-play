@@ -70,6 +70,24 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual([round(a["pos"], 4) for a in flat], [0.0, 0.6667, 1.3333])
         self.assertEqual(info["divisions"], 6)
 
+    def test_batch_pairs_benchmarks_with_plays_and_reports_orphans(self):
+        import run
+        d = Path(tempfile.mkdtemp())
+        for f in ("a-b_benchmark.mxl", "a-b_play.mid", "a-b_play2.mid", "c_benchmark.mxl", "c_play.mid",
+                  "c_play_transcribed.mxl", ".DS_Store"):
+            (d / f).write_text("x")
+        sets, problems = run.discover_batch(str(d))
+        self.assertEqual(sets, [("a-b_benchmark.mxl", ["a-b_play.mid", "a-b_play2.mid"]), ("c_benchmark.mxl", ["c_play.mid"])])
+        self.assertEqual(problems, [])
+        (d / "lonely_benchmark.mxl").write_text("x")
+        (d / "orphan_play.mid").write_text("x")
+        (d / "nostandard.mxl").write_text("x")
+        _, problems = run.discover_batch(str(d))
+        self.assertEqual(len(problems), 3)
+        self.assertTrue(any("lonely_benchmark.mxl" in p and "no matching" in p for p in problems))
+        self.assertTrue(any("orphan_play.mid" in p for p in problems))
+        self.assertTrue(any("nostandard.mxl" in p and "_benchmark" in p for p in problems))
+
     def test_felt_beat(self):
         f = align_lib.felt_len
         self.assertEqual((f(4, 4), f(3, 4), f(2, 4), f(2, 2)), (1.0, 1.0, 1.0, 2.0))
