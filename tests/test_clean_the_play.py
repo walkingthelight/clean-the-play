@@ -88,6 +88,18 @@ class ScoreParsing(unittest.TestCase):
         self.assertTrue(any("orphan_play.mid" in p for p in problems))
         self.assertTrue(any("nostandard.mxl" in p and "_benchmark" in p for p in problems))
 
+    def test_skip_rate_bands(self):
+        import report
+        self.assertEqual(report.quality(0, 50), "0% skipped: excellent")
+        self.assertEqual(report.quality(9, 100), "9% skipped: excellent")
+        self.assertEqual(report.quality(10, 100), "10% skipped: good")
+        self.assertEqual(report.quality(20, 100), "20% skipped: good")
+        self.assertEqual(report.quality(21, 100), "21% skipped: not great, usable")
+        self.assertEqual(report.quality(25, 100), "25% skipped: not great, usable")
+        self.assertEqual(report.quality(26, 100), "26% skipped: shaky")
+        self.assertEqual(report.quality(40, 100), "40% skipped: shaky")
+        self.assertEqual(report.quality(41, 100), "41% skipped: bad")
+
     def test_felt_beat(self):
         f = align_lib.felt_len
         self.assertEqual((f(4, 4), f(3, 4), f(2, 4), f(2, 2)), (1.0, 1.0, 1.0, 2.0))

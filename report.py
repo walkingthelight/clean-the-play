@@ -20,6 +20,17 @@ def take_spans(A, flat):
     return out
 
 
+def quality(skipped, total):
+    """Skip-rate context (Carlos, 2026-11-07; guidance, not rules): under 10% excellent, up to 20% good,
+    up to 25% not great but usable, up to 40% shaky, above 40% bad (a loss)."""
+    if not total:
+        return "no bars"
+    pct = 100.0 * skipped / total
+    band = ("excellent" if pct < 10 else "good" if pct <= 20 else "not great, usable" if pct <= 25
+            else "shaky" if pct <= 40 else "bad")
+    return f"{pct:.0f}% skipped: {band}"
+
+
 def make_report(bench_name, measures, results):
     """results: list of dict(stem, insts, off, takes (list of span lists), log)."""
     m0 = measures[0]
@@ -45,7 +56,8 @@ def make_report(bench_name, measures, results):
             L.append("No bars could be aligned to the benchmark.\n")
         else:
             tk = " | ".join(f"take {i}: " + ", ".join(sp) for i, sp in enumerate([t for t in r['takes'] if t], 1))
-            L.append(f"{len(insts)} bars out, **{n_ok} notated, {len(insts) - n_ok} skipped**. Octave offset {r['off']}. Takes found: {tk}.\n")
+            L.append(f"{len(insts)} bars out, **{n_ok} notated, {len(insts) - n_ok} skipped** "
+                     f"({quality(len(insts) - n_ok, len(insts))}). Octave offset {r['off']}. Takes found: {tk}.\n")
             L.append("| Out | Score | Result | Melody notes found | Notes |")
             L.append("|---|---|---|---|---|")
             for i, m in enumerate(insts, 1):
