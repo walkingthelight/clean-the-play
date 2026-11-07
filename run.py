@@ -2,17 +2,18 @@
 """Folder-driven runner.
 
 Usage: python3 "py scripts/clean_the_play/run.py" [FOLDER]                  (default: pa.paths.CLEAN_THE_PLAY)
-       python3 "py scripts/clean_the_play/run.py" --batch [FOLDER] [--out OUT]
-                                          (default FOLDER: pa.paths.CLEAN_THE_PLAY_BATCH; default OUT: pa.paths.CLEAN_THE_PLAY_PROJECT)
+       python3 "py scripts/clean_the_play/run.py" --batch [FOLDER] [--out OUT] [--reports DIR]
+          (defaults: FOLDER pa.paths.CLEAN_THE_PLAY_BATCH; OUT pa.paths.CLEAN_THE_PLAY_PROJECT; DIR pa.paths.CLEAN_THE_PLAY_REPORTS,
+           or OUT when --out is given)
 
 Single set: FOLDER's top level holds exactly one benchmark .mxl and any number of .mid/.midi takes. Subfolders
 are archives of finished work and are never read. Writes, into FOLDER:
   <midi stem>_transcribed.mxl           one per MIDI file
-  <benchmark stem>_transcription_report.md
+  <benchmark stem>_transcription_report.md      (in FOLDER/_reports when that folder exists)
 
 Batch: FOLDER holds several sets named <song>_benchmark.mxl with <song>_play.mid (or <song>_play2.mid, ...).
 Every file must pair up; if anything is unmatched the run stops before processing anything. Each song is run
-on its own and its outputs (same names as above) go to OUT, nothing is written into FOLDER.
+on its own; the transcriptions go to OUT, the reports to DIR, nothing is written into FOLDER.
 
 Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
@@ -84,7 +85,8 @@ def discover_batch(folder):
     return sets, problems
 
 
-def process_set(folder, bench, mids, out_dir):
+def process_set(folder, bench, mids, out_dir, report_dir=None):
+    report_dir = report_dir or out_dir
     bstem = os.path.splitext(bench)[0]
     results = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -112,7 +114,7 @@ def process_set(folder, bench, mids, out_dir):
                 z.write(xml_path, f"{stem}_transcribed.musicxml")
             n_ok = sum(1 for x in insts if x['ok'])
             print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, octave {off}, {len(As)} take(s)")
-    rep = os.path.join(out_dir, f"{bstem}_transcription_report.md")
+    rep = os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:
         f.write(make_report(bstem, measures, results))
     print("report:", rep)
@@ -121,30 +123,39 @@ def process_set(folder, bench, mids, out_dir):
 def main():
     args = sys.argv[1:]
     batch = '--batch' in args
-    out = None
-    if '--out' in args:
-        k = args.index('--out')
-        out = args[k + 1] if k + 1 < len(args) else sys.exit("--out needs a folder")
-        del args[k:k + 2]
+    out = reports = None
+    for flag in ('--out', '--reports'):
+        if flag in args:
+            k = args.index(flag)
+            val = args[k + 1] if k + 1 < len(args) else sys.exit(f"{flag} needs a folder")
+            del args[k:k + 2]
+            if flag == '--out':
+                out = val
+            else:
+                reports = val
     args = [a for a in args if a != '--batch']
     if not batch:
-        if out:
-            sys.exit("--out is for --batch runs; a single set writes into its own folder")
+        if out or reports:
+            sys.exit("--out and --reports are for --batch runs; a single set writes into its own folder")
         folder = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY))
         bench, mids = discover(folder)
-        process_set(folder, bench, mids, folder)
+        reports = os.path.join(folder, '_reports')      # reports go to the _reports archive folder when there is one
+        process_set(folder, bench, mids, folder, reports if os.path.isdir(reports) else folder)
         return
     folder = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY_BATCH))
     out_dir = os.path.abspath(out or str(paths.CLEAN_THE_PLAY_PROJECT))
+    # reports: --reports, else the _reports folder; a run sent elsewhere with --out keeps its reports there too
+    report_dir = os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS)))
     sets, problems = discover_batch(folder)
     if problems or not sets:
         sys.exit("Batch not run; fix these first:\n  " + "\n  ".join(problems or [f"no benchmarks found in {folder}"]))
     os.makedirs(out_dir, exist_ok=True)
-    print(f"batch: {len(sets)} song(s) from {folder}\n       outputs to {out_dir}")
+    os.makedirs(report_dir, exist_ok=True)
+    print(f"batch: {len(sets)} song(s) from {folder}\n       outputs to {out_dir}\n       reports to {report_dir}")
     for n, (bench, mids) in enumerate(sets, 1):
         print(f"\n[{n}/{len(sets)}] {bench}")
         try:
-            process_set(folder, bench, mids, out_dir)
+            process_set(folder, bench, mids, out_dir, report_dir)
         except SystemExit as e:     # a refused benchmark (stacked notes, odd divisions) stops that song only
             print(f"  not processed: {e}")
 
