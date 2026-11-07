@@ -79,6 +79,13 @@ class ScoreParsing(unittest.TestCase):
         sets, problems = run.discover_batch(str(d))
         self.assertEqual(sets, [("a-b_benchmark.mxl", ["a-b_play.mid", "a-b_play2.mid"]), ("c_benchmark.mxl", ["c_play.mid"])])
         self.assertEqual(problems, [])
+        (d / "Z-i_benchmark.mxl").write_text("x")
+        (d / "Z-I_play.mid").write_text("x")                    # case differs: still a pair
+        sets, problems = run.discover_batch(str(d))
+        self.assertIn(("Z-i_benchmark.mxl", ["Z-I_play.mid"]), sets)
+        self.assertEqual(problems, [])
+        (d / "Z-i_benchmark.mxl").unlink()
+        (d / "Z-I_play.mid").unlink()
         (d / "lonely_benchmark.mxl").write_text("x")
         (d / "orphan_play.mid").write_text("x")
         (d / "nostandard.mxl").write_text("x")
