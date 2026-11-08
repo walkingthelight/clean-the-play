@@ -7,6 +7,7 @@
 
 Run:  python3 -m unittest discover -s tests -v     (from the repo root; needs mido, see requirements.txt)
 """
+import os
 import sys
 import tempfile
 import unittest
@@ -216,3 +217,32 @@ class Writing(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FilingPlays(unittest.TestCase):
+    def test_renamed_to_creation_date_and_never_overwrites(self):
+        import run
+        with tempfile.TemporaryDirectory() as d:
+            src, arc = os.path.join(d, 'src'), os.path.join(d, 'arc')
+            os.makedirs(src); os.makedirs(arc)
+            made = []
+            for nm in ('Song_play.mid', 'Song_play2.mid', 'Other_play_20200101.mid'):
+                p = os.path.join(src, nm)
+                open(p, 'wb').write(nm.encode())
+                made.append(p)
+            open(os.path.join(arc, 'Song_play_%s.mid' % ledger.created_date(made[0])), 'wb').write(b'old')
+            names = ledger.final_names(made, arc)
+            day = ledger.created_date(made[0])
+            self.assertEqual(sorted(names.values()),
+                             sorted([f'Song_play_{day}_2.mid', f'Song_play_{day}_3.mid', f'Other_play_{day}.mid']))
+            first = os.path.join(src, 'Song_play.mid')
+            run.file_play(first, arc, names[first])
+            self.assertFalse(os.path.exists(first))
+            self.assertEqual(open(os.path.join(arc, 'Song_play_%s.mid' % day), 'rb').read(), b'old')   # untouched
+            with self.assertRaises(FileExistsError):
+                run.file_play(made[1], arc, 'Song_play_%s.mid' % day)
+
+    def test_dated_play_names_pair(self):
+        for stem in ('x_play_20261108', 'x_play_20261108_2', 'x_play', 'X_PLAY2'):
+            self.assertEqual(ledger.PLAY_RE.match(stem).group('song').lower(), 'x')
+        self.assertIsNone(ledger.PLAY_RE.match('x_take_20261108'))
