@@ -3,12 +3,14 @@
 
 Not part of the Clean the Play run. Usage: python3 "py scripts/clean_the_play/best_transcripts.py" [--list] [--transcripts DIR] [--log FILE]
 
-Every *_transcribed.mxl in the transcripts folder (top level) and in _best is grouped by song, taken from the benchmark named in the
-processing log (names like "There Are Worse Things I Could Do (benchmark).mxl" and "there-are-worse-things-i-could-do_benchmark.mxl"
-are the same song). Quality is the number of skipped bars, counted from the SKIPPED labels in the file itself: fewest wins.
-Ties go to the transcription with more bars, then to the later file name. The winner is moved into DIR/_best (a winner already
-there stays). Files in _best that belong to a song with a different winner are listed, not removed.
---list only prints the choice. A transcript with no log row is listed and left out.
+Every *_transcribed.mxl in the transcripts folder (top level) and in _best is grouped by song, taken from the benchmark named in
+the processing log (names like "There Are Worse Things I Could Do (benchmark).mxl" and "there-are-worse-things-i-could-do_benchmark.mxl"
+are the same song). Quality is the share of bars skipped, counted from the SKIPPED labels in the file itself: the lowest
+percentage wins, so a short take has no edge over a long one. Ties go to the transcription with more bars, then to the later
+file name. The winner is moved into DIR/_best; a file in _best that is no longer its song's winner is moved back to DIR.
+Flags: a winner with no skipped bars that has fewer than half the bars of the song's longest transcription is marked SHORT (it is
+still moved, since a complete short take is real, but check it); a song whose best take still has over 40% skipped is a bad run
+and nothing is moved for it. --list only prints the choice. A transcript with no log row is listed and left out.
 
 Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
@@ -41,6 +43,15 @@ def count_bars(path):
     return xml.count('SKIPPED'), xml.count('<measure ') // 2      # two parts, same bar count
 
 
+BAD_ABOVE = 0.40          # a song whose best take skips more than this share has no usable transcription
+SHORT_BELOW = 0.5         # a zero-skip winner with fewer than this share of the song's longest take is flagged
+
+
+def rank_key(t):
+    f, s, b = t
+    return (s / b if b else 1.0, -b, [-ord(c) for c in f])
+
+
 def choose(transcripts_dir, log_rows):
     """Returns (best {song key: (file, skipped, bars)}, not_in_log [files], all {song key: [(file, skipped, bars)]})."""
     song_of = {r['Output']: song_key(r['Benchmark']) for r in log_rows if r['Output'] and r['Benchmark']}
@@ -56,8 +67,19 @@ def choose(transcripts_dir, log_rows):
                 continue
             s, b = count_bars(p)
             groups.setdefault(song_of[f], []).append((f, s, b))
-    best = {k: sorted(v, key=lambda t: (t[1], -t[2], [-ord(c) for c in t[0]]))[0] for k, v in groups.items()}
+    best = {k: sorted(v, key=rank_key)[0] for k, v in groups.items()}
     return best, not_in_log, groups
+
+
+def flags(best, groups):
+    """{song key: 'SHORT' | 'BAD'} for winners that need a look."""
+    out = {}
+    for k, (f, s, b) in best.items():
+        if b and s / b > BAD_ABOVE:
+            out[k] = 'BAD'
+        elif s == 0 and len(groups[k]) > 1 and b < SHORT_BELOW * max(t[2] for t in groups[k]):
+            out[k] = 'SHORT'
+    return out
 
 
 def main():
@@ -76,22 +98,25 @@ def main():
                 log = val
     best_dir = os.path.join(tdir, '_best')
     best, not_in_log, groups = choose(tdir, ledger.read_log(log))
+    flagged = flags(best, groups)
     have = set(os.listdir(best_dir)) if os.path.isdir(best_dir) else set()
+    keep = {f for k, (f, _, _) in best.items() if flagged.get(k) != 'BAD'}
     print(f"{len(best)} songs, {sum(len(v) for v in groups.values())} transcriptions")
-    keep = {f for f, _, _ in best.values()}
     for key in sorted(best):
         f, s, b = best[key]
-        print(f"  {key}: {f} ({s} of {b} bars skipped; best of {len(groups[key])})")
+        note = {'SHORT': '   <-- SHORT: no skipped bars but under half the longest take (%d bars)' % max(t[2] for t in groups[key]),
+                'BAD': '   <-- BAD: best take is over 40% skipped; not moved'}.get(flagged.get(key), '')
+        print(f"  {key}: {f} ({s} of {b} bars skipped, {100 * s / b:.0f}%; best of {len(groups[key])}){note}")
     for f in not_in_log:
         print(f"  not in the log, left out: {f}")
     if not list_only:
         os.makedirs(best_dir, exist_ok=True)
-        for f in sorted(keep):
-            if f not in have:
-                shutil.move(os.path.join(tdir, f), os.path.join(best_dir, f))
-    names = {f for v in groups.values() for f, _, _ in v}
-    for f in sorted(have & names - keep):
-        print(f"  in _best but no longer the best of its song (left in place): {f}")
+        for f in sorted(keep - have):
+            shutil.move(os.path.join(tdir, f), os.path.join(best_dir, f))
+        for f in sorted(have - keep):
+            if f in {n for v in groups.values() for n, _, _ in v}:
+                shutil.move(os.path.join(best_dir, f), os.path.join(tdir, f))
+                print(f"  no longer the best of its song, moved back to {tdir}: {f}")
     print(("would keep" if list_only else "now in") + f" {best_dir}: {len(keep)} file(s)")
 
 
