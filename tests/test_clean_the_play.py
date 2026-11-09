@@ -256,7 +256,7 @@ class BestTranscripts(unittest.TestCase):
         self.assertEqual(bt.song_key('Father to Son benchmark.mxl'), bt.song_key('father-to-son_benchmark.mxl'))
         self.assertNotEqual(bt.song_key('The-great-pretender_benchmark.mxl'), bt.song_key('the-greatest_benchmark.mxl'))
 
-    def test_fewest_skipped_wins_then_more_bars(self):
+    def test_lowest_skip_share_wins_then_more_bars(self):
         import best_transcripts as bt, zipfile
         with tempfile.TemporaryDirectory() as d:
             def make(name, skipped, bars):
@@ -264,13 +264,19 @@ class BestTranscripts(unittest.TestCase):
                       + '<measure number="2"></measure>' * (bars - skipped)) * 2 + '</score-partwise>'
                 with zipfile.ZipFile(os.path.join(d, name), 'w') as z:
                     z.writestr('x.musicxml', xml)
-            make('a_transcribed.mxl', 3, 20)
-            make('b_transcribed.mxl', 1, 10)
-            make('c_transcribed.mxl', 1, 30)
+            make('a_transcribed.mxl', 3, 20)      # 15%
+            make('b_transcribed.mxl', 1, 10)      # 10%
+            make('c_transcribed.mxl', 3, 40)      # 7.5%: more skipped bars than b, but the lower share
+            make('f_transcribed.mxl', 0, 4)       # zero skipped but short: flagged
             make('d_transcribed.mxl', 0, 5)       # a different song
             rows = [dict(Output=f'{n}_transcribed.mxl', Benchmark='s_benchmark.mxl' if n != 'd' else 'z_benchmark.mxl')
-                    for n in 'abcd'] + [dict(Output='e_transcribed.mxl', Benchmark='')]
+                    for n in 'abcdf'] + [dict(Output='e_transcribed.mxl', Benchmark='')]
             open(os.path.join(d, 'e_transcribed.mxl'), 'w').close()
+            best, missing, _ = bt.choose(d, rows)
+            self.assertEqual(best['s'][0], 'f_transcribed.mxl')
+            self.assertEqual(bt.flags(best, _)['s'], 'SHORT')
+            os.remove(os.path.join(d, 'f_transcribed.mxl'))
+            rows = [r for r in rows if r['Output'] != 'f_transcribed.mxl']
             best, missing, _ = bt.choose(d, rows)
             self.assertEqual(best['s'][0], 'c_transcribed.mxl')
             self.assertEqual(best['z'][0], 'd_transcribed.mxl')
