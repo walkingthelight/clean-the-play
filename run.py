@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))   # repo root, for pa
 from pa import paths  # noqa: E402
 from align_lib import parse_score  # noqa: E402
 from transcribe import analyse_file, build_instances, build_score, write_xml  # noqa: E402
-from report import make_report, take_spans  # noqa: E402
+from report import make_report, quality, take_spans  # noqa: E402
 import ledger  # noqa: E402
 
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
@@ -187,6 +187,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     os.makedirs(archive_dir, exist_ok=True)
     print(f"outputs to {out_dir}\nreports to {report_dir}\nplays filed to {archive_dir}")
     now = datetime.datetime.now()
+    bad_runs = []
     for i, (bench, plays) in enumerate(sorted(todo.items()), 1):
         print(f"\n[{i}/{len(todo)}] {bench}")
         rep = dated_report_path(report_dir, bench, now.strftime('%Y-%m-%d'))
@@ -202,11 +203,18 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
             src = os.path.join(plays_dir, st['play'])
             sha = ledger.play_sha(src)
             filed = file_play(src, archive_dir, new_name[src])
+            q = quality(st['skipped'], st['bars'])
+            flagged = q.endswith("bad") or q == "no bars"          # over 40% skipped, or nothing aligned: a loss
+            if flagged:
+                bad_runs.append(f"{filed}: {q}")
+                print(f"  FLAG bad run: {filed} ({q})")
             log_rows.append({"Processed": now.strftime('%Y-%m-%d %H:%M'), "Play": filed, "Benchmark": bench,
                              "Bars out": st['bars'], "Skipped": st['skipped'], "Output": st['output'] or "(none)",
                              "Report": os.path.basename(rep), "SHA": sha,
-                             "Note": "" if filed == st['play'] else f"was {st['play']}"})
+                             "Note": "; ".join(x for x in ([f"was {st['play']}"] if filed != st['play'] else []) + ([f"BAD RUN, {q}"] if flagged else []))})
         ledger.append_rows(log_path, log_rows)
+    if bad_runs:
+        print("\nBAD RUNS (over 40% skipped, usually an unusable play, not a tool fault):\n  " + "\n  ".join(bad_runs))
 
 
 def main():
