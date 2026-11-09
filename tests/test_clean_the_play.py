@@ -246,3 +246,32 @@ class FilingPlays(unittest.TestCase):
         for stem in ('x_play_20261108', 'x_play_20261108_2', 'x_play', 'X_PLAY2'):
             self.assertEqual(ledger.PLAY_RE.match(stem).group('song').lower(), 'x')
         self.assertIsNone(ledger.PLAY_RE.match('x_take_20261108'))
+
+
+class BestTranscripts(unittest.TestCase):
+    def test_same_song_under_old_and_new_benchmark_names(self):
+        import best_transcripts as bt
+        self.assertEqual(bt.song_key('There Are Worse Things I Could Do (benchmark).mxl'),
+                         bt.song_key('there-are-worse-things-i-could-do_benchmark.mxl'))
+        self.assertEqual(bt.song_key('Father to Son benchmark.mxl'), bt.song_key('father-to-son_benchmark.mxl'))
+        self.assertNotEqual(bt.song_key('The-great-pretender_benchmark.mxl'), bt.song_key('the-greatest_benchmark.mxl'))
+
+    def test_fewest_skipped_wins_then_more_bars(self):
+        import best_transcripts as bt, zipfile
+        with tempfile.TemporaryDirectory() as d:
+            def make(name, skipped, bars):
+                xml = '<score-partwise>' + ('<measure number="1">SKIPPED</measure>' * skipped
+                      + '<measure number="2"></measure>' * (bars - skipped)) * 2 + '</score-partwise>'
+                with zipfile.ZipFile(os.path.join(d, name), 'w') as z:
+                    z.writestr('x.musicxml', xml)
+            make('a_transcribed.mxl', 3, 20)
+            make('b_transcribed.mxl', 1, 10)
+            make('c_transcribed.mxl', 1, 30)
+            make('d_transcribed.mxl', 0, 5)       # a different song
+            rows = [dict(Output=f'{n}_transcribed.mxl', Benchmark='s_benchmark.mxl' if n != 'd' else 'z_benchmark.mxl')
+                    for n in 'abcd'] + [dict(Output='e_transcribed.mxl', Benchmark='')]
+            open(os.path.join(d, 'e_transcribed.mxl'), 'w').close()
+            best, missing, _ = bt.choose(d, rows)
+            self.assertEqual(best['s'][0], 'c_transcribed.mxl')
+            self.assertEqual(best['z'][0], 'd_transcribed.mxl')
+            self.assertEqual(missing, ['e_transcribed.mxl'])
