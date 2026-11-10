@@ -53,8 +53,8 @@ def parse_score(xml_path):
                 fifths = int(at.find('key/fifths').text)
         if div0 is None:
             div0 = divisions
-        if divisions != div0 or divisions % 2:
-            raise SystemExit(f"benchmark divisions={divisions}: must be even and constant (first bar has {div0})")
+        if divisions != div0 or not divisions or divisions < 1:
+            raise SystemExit(f"benchmark divisions={divisions}: must be constant through the score (first bar has {div0})")
         implicit = m.get('implicit') == 'yes'
         pos = 0
         attacks = []
