@@ -569,9 +569,9 @@ def drop_ties(mel, kind):
 
 def build_score(measures, insts, title, info):
     spell = make_spell(info)
-    # the output needs a sixteenth to be a whole number of divisions: double the benchmark's when it is not
+    # the output needs a sixteenth to be a whole number of divisions: scale the benchmark's up (1->4, 2->4, 3->12, 6->12) when it is not
     src_div = info['divisions']
-    out_div = src_div if src_div % 4 == 0 else src_div * 2
+    out_div = src_div * (4 // math.gcd(src_div, 4))     # smallest multiple of the benchmark's divisions that holds a sixteenth
     sc = ET.Element('score-partwise')
     sc.set('version', '4.0')
     work = ET.SubElement(sc, 'work')

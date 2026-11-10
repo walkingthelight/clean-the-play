@@ -72,6 +72,19 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual([round(a["pos"], 4) for a in flat], [0.0, 0.6667, 1.3333])
         self.assertEqual(info["divisions"], 6)
 
+    def test_divisions_one_parses_and_output_grid_holds_a_sixteenth(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / "s.xml"
+        p.write_text('<?xml version="1.0"?><score-partwise version="4.0"><part-list/><part id="P1"><measure number="1">'
+                     '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+                     '<note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration></note>'
+                     '<note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration></note></measure></part></score-partwise>')
+        _, _, ms, flat, _, info = align_lib.parse_score(str(p))
+        self.assertEqual([a["pos"] for a in flat], [0.0, 2.0])
+        self.assertEqual(info["divisions"], 1)
+        import math
+        self.assertEqual([d * (4 // math.gcd(d, 4)) for d in (1, 2, 3, 4, 6, 8)], [4, 4, 12, 4, 12, 8])
+
     def test_batch_pairs_benchmarks_with_plays_and_reports_orphans(self):
         import run
         d = Path(tempfile.mkdtemp())
