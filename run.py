@@ -6,9 +6,14 @@ Usage: python3 "py scripts/clean_the_play/run.py" [FOLDER]                  (def
           (defaults: FOLDER pa.paths.CLEAN_THE_PLAY_BATCH; OUT pa.paths.CLEAN_THE_PLAY_PROJECT; DIR pa.paths.CLEAN_THE_PLAY_REPORTS,
            or OUT when --out is given)
 
-Pending (the normal way): python3 "py scripts/clean_the_play/run.py" --pending [--list] [PLAYS [BENCHMARKS]] [--out OUT] [--reports DIR] [--archive DIR] [--log FILE]
-  Every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name with <song>_benchmark.mxl in
-  BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
+Pending (the normal way): python3 "py scripts/clean_the_play/run.py" --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--reports DIR] [--archive DIR] [--log FILE]
+       python3 "py scripts/clean_the_play/run.py" --suggest [PLAYS [BENCHMARKS]]
+  With --matches FILE (a JSON {play file: benchmark file}, made before the run: pa.paths.CLEAN_THE_PLAY_MATCHES), only the plays
+  listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
+  single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
+  ranks the benchmarks for each play (to help write the matches file) and changes nothing.
+  Without --matches, every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name with
+  <song>_benchmark.mxl in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
   files/_transcripts). A transcribed play is renamed <song>_play_<YYYYMMDD>.mid, the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
   files/_plays), and gets a row in the processing log (pa.paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
@@ -164,20 +169,28 @@ def file_play(play_path, archive_dir, name):
     return name
 
 
-def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_dir, archive_dir):
+def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_dir, archive_dir, matches_path=None):
     rows = ledger.read_log(log_path)
-    # every play waiting in plays_dir is a job; the log is a record, not the to-do list
-    todo, waiting, misnamed, changed = ledger.find_pending(plays_dir, benchmarks_dir, [])
+    song_of = None
+    if matches_path:      # the pairs were made beforehand; the file is checked whole before anything runs
+        todo = ledger.read_matches(matches_path, plays_dir, benchmarks_dir)
+        listed = {p for v in todo.values() for p in v}
+        waiting = [(f, "an entry in the matches file") for f in ledger._listed(plays_dir, ('.mid', '.midi')) if f not in listed]
+        misnamed = []
+        song_of = {os.path.join(plays_dir, p): ledger.song_key(b) for b, v in todo.items() for p in v}
+    else:
+        # every play waiting in plays_dir is a job; the log is a record, not the to-do list
+        todo, waiting, misnamed, changed = ledger.find_pending(plays_dir, benchmarks_dir, [])
     n = sum(len(v) for v in todo.values())
     print(f"log: {log_path} ({len(rows)} play(s) recorded)")
-    print(f"to process: {n} play(s) across {len(todo)} benchmark(s)")
-    new_name = ledger.final_names([os.path.join(plays_dir, p) for v in todo.values() for p in v], archive_dir)
+    print(f"to process: {n} play(s) across {len(todo)} benchmark(s)" + (f" (matches: {matches_path})" if matches_path else ""))
+    new_name = ledger.final_names([os.path.join(plays_dir, p) for v in todo.values() for p in v], archive_dir, song_of)
     for b, plays in sorted(todo.items()):
         print(f"  {b}:")
         for p in plays:
             print(f"      {p}  ->  {new_name[os.path.join(plays_dir, p)]}")
     for play, need in waiting:
-        print(f"  waiting for a benchmark: {play} (needs {need} in {benchmarks_dir})")
+        print(f"  waiting for a benchmark: {play} (needs {need}{'' if matches_path else ' in ' + str(benchmarks_dir)})")
     for play in misnamed:
         print(f"  not named <song>_play_<YYYYMMDD>.mid, so not paired: {play}")
     if list_only or not todo:
@@ -222,8 +235,9 @@ def main():
     batch = '--batch' in args
     pending = '--pending' in args
     list_only = '--list' in args
-    out = reports = log = archive = None
-    for flag in ('--out', '--reports', '--log', '--archive'):
+    out = reports = log = archive = matches = None
+    suggest = '--suggest' in args
+    for flag in ('--out', '--reports', '--log', '--archive', '--matches'):
         if flag in args:
             k = args.index(flag)
             val = args[k + 1] if k + 1 < len(args) else sys.exit(f"{flag} needs a folder")
@@ -234,9 +248,17 @@ def main():
                 reports = val
             elif flag == '--archive':
                 archive = val
+            elif flag == '--matches':
+                matches = val
             else:
                 log = val
-    args = [a for a in args if a not in ('--batch', '--pending', '--list')]
+    args = [a for a in args if a not in ('--batch', '--pending', '--list', '--suggest')]
+    if suggest:
+        plays_dir = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY_BATCH))
+        bench_dir = os.path.abspath(args[1] if len(args) > 1 else str(paths.CLEAN_THE_PLAY_BENCHMARKS))
+        for play, bench, score, why in ledger.suggest(plays_dir, bench_dir):
+            print(f"{play}\n    -> {bench or '(none)'}  [{score:.2f}: {why}]")
+        return
     if pending:
         out_dir = os.path.abspath(out or str(paths.CLEAN_THE_PLAY_TRANSCRIPTS))
         report_dir = os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS)))
@@ -244,11 +266,11 @@ def main():
         archive_dir = os.path.abspath(archive or str(paths.CLEAN_THE_PLAY_PLAYS))
         bench_dir = os.path.abspath(args[1] if len(args) > 1 else str(paths.CLEAN_THE_PLAY_BENCHMARKS))
         run_pending(list_only, out_dir, report_dir, os.path.abspath(log or str(paths.CLEAN_THE_PLAY_LOG)),
-                    plays_dir, bench_dir, archive_dir)
+                    plays_dir, bench_dir, archive_dir, os.path.abspath(matches) if matches else None)
         return
     if not batch:
-        if out or reports or log or archive:
-            sys.exit("--out, --reports, --log and --archive are for --batch / --pending runs; a single set writes into its own folder")
+        if out or reports or log or archive or matches:
+            sys.exit("--out, --reports, --log, --archive and --matches are for --batch / --pending runs; a single set writes into its own folder")
         folder = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY))
         bench, mids = discover(folder)
         reports = os.path.join(folder, '_reports')      # reports go to the _reports archive folder when there is one

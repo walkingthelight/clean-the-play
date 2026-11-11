@@ -294,3 +294,41 @@ class BestTranscripts(unittest.TestCase):
             self.assertEqual(best['s'][0], 'c_transcribed.mxl')
             self.assertEqual(best['z'][0], 'd_transcribed.mxl')
             self.assertEqual(missing, ['e_transcribed.mxl'])
+
+
+class Matches(unittest.TestCase):
+    def _dirs(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "plays").mkdir(); (d / "bench").mkdir()
+        for f in ("odd name.mid", "other.mid"):
+            (d / "plays" / f).write_text("x")
+        for f in ("Some Song (benchmark).mxl", "light-of-a-clear-blue-morning_benchmark.mxl"):
+            (d / "bench" / f).write_text("x")
+        return d
+
+    def test_matches_file_pairs_any_names_and_refuses_a_bad_entry_whole(self):
+        d = self._dirs()
+        good = d / "m.json"
+        good.write_text('{"odd name.mid": "Some Song (benchmark).mxl"}')
+        self.assertEqual(ledger.read_matches(str(good), str(d / "plays"), str(d / "bench")),
+                         {"Some Song (benchmark).mxl": ["odd name.mid"]})
+        bad = d / "bad.json"
+        bad.write_text('{"odd name.mid": "Some Song (benchmark).mxl", "ghost.mid": "nope.mxl"}')
+        with self.assertRaises(SystemExit) as cm:
+            ledger.read_matches(str(bad), str(d / "plays"), str(d / "bench"))
+        self.assertIn("ghost.mid", str(cm.exception))
+        self.assertIn("nope.mxl", str(cm.exception))
+
+    def test_final_name_uses_the_matched_song(self):
+        d = self._dirs()
+        p = str(d / "plays" / "odd name.mid")
+        names = ledger.final_names([p], str(d / "arc"), {p: ledger.song_key("Some Song (benchmark).mxl")})
+        self.assertEqual(list(names.values())[0], f"some-song_play_{ledger.created_date(p)}.mid")
+
+    def test_suggest_scores_whole_word_extensions_high_and_lookalikes_low(self):
+        d = self._dirs()
+        (d / "plays" / "light-of-a-clear-blue_play7.mid").write_text("x")
+        (d / "plays" / "some-sing_play.mid").write_text("x")
+        got = {p: (b, s) for p, b, s, _ in ledger.suggest(str(d / "plays"), str(d / "bench"))}
+        self.assertEqual(got["light-of-a-clear-blue_play7.mid"], ("light-of-a-clear-blue-morning_benchmark.mxl", 0.9))
+        self.assertLess(got["some-sing_play.mid"][1], 0.9)
