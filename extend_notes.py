@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Lengthen P2 chords that were "rounded down" to the benchmark note they sit under, writing corrected COPIES.
+"""Lengthen P2 chords that were "rounded down" to the benchmark note they sit under. run.py applies this to every new
+transcription; this script does the same to finished .mxl files, writing corrected COPIES.
 
 Inputs: every *_transcribed.mxl in the transcripts folder (top level and _best). A transcription whose folder also holds a
 hand-corrected .mscz of the same name is left out. Outputs: copies with the same file names in DIR/_corrected, plus
