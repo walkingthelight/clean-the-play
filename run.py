@@ -21,6 +21,9 @@ Pending (the normal way): python3 "py scripts/clean_the_play/run.py" --pending [
   stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. Reports are dated (<benchmark stem>_transcription_report_<date>.md)
   so a later run for the same benchmark does not overwrite an earlier one.
 
+Every transcription is finished by extend_notes (a chord rounded down to the benchmark note, with a long enough rest after it, is
+lengthened to match; see that script for what is left alone); the run prints how many chords it lengthened.
+
 Single set: FOLDER's top level holds exactly one benchmark .mxl and any number of .mid/.midi takes. Subfolders
 are archives of finished work and are never read. Writes, into FOLDER:
   <midi stem>_transcribed.mxl           one per MIDI file
@@ -49,6 +52,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))   # repo root, for pa
 from pa import paths  # noqa: E402
 from align_lib import parse_score  # noqa: E402
 from transcribe import analyse_file, build_instances, build_score, write_xml  # noqa: E402
+from extend_notes import process_score as extend_chords  # noqa: E402
 from report import make_report, quality, take_spans  # noqa: E402
 import ledger  # noqa: E402
 
@@ -107,10 +111,11 @@ def process_set(folder, bench, mids, out_dir, report_dir=None):
     process_paths(os.path.join(folder, bench), [os.path.join(folder, m) for m in mids], out_dir, report_dir)
 
 
-def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=None, stems=None):
+def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=None, stems=None, extend=True):
     """Transcribe each play against one benchmark. Returns one dict per play (name, bars, skipped, output)
     and writes the report to report_path (default <report_dir>/<benchmark stem>_transcription_report.md).
-    stems, if given, maps a play path to the name (without extension) its outputs and report entries carry."""
+    stems, if given, maps a play path to the name (without extension) its outputs and report entries carry.
+    extend (default on): chords rounded down to the benchmark note are lengthened before the file is written (extend_notes.py)."""
     report_dir = report_dir or out_dir
     bstem = os.path.splitext(os.path.basename(bench_path))[0]
     results, stats = [], []
@@ -134,13 +139,14 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
                 stats.append(dict(play=mf, bars=0, skipped=0, output=""))
                 continue
             sc = build_score(measures, insts, f"{title} - {stem} (live transcription)", info)
+            n_ext = len(extend_chords(sc)[0]) if extend else 0
             xml_path = os.path.join(tmp, f"{stem}_transcribed.musicxml")
             write_xml(sc, xml_path)
             with zipfile.ZipFile(os.path.join(out_dir, f"{stem}_transcribed.mxl"), 'w', zipfile.ZIP_DEFLATED) as z:
                 z.writestr('META-INF/container.xml', CONTAINER.format(n=f"{stem}_transcribed"))
                 z.write(xml_path, f"{stem}_transcribed.musicxml")
             n_ok = sum(1 for x in insts if x['ok'])
-            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, octave {off}, {len(As)} take(s)")
+            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, octave {off}, {len(As)} take(s), {n_ext} chords lengthened")
             stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{stem}_transcribed.mxl"))
     rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:
