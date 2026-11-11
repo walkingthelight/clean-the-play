@@ -17,7 +17,6 @@ Status: active
 Needs: stdlib only; pa.paths
 """
 import os
-import re
 import shutil
 import sys
 import zipfile
@@ -29,11 +28,7 @@ from pa import paths  # noqa: E402
 import ledger  # noqa: E402
 
 
-def song_key(benchmark_file):
-    """'There Are Worse Things I Could Do (benchmark).mxl' and 'there-are-worse-things-i-could-do_benchmark.mxl' -> same key."""
-    stem = os.path.splitext(benchmark_file)[0].lower()
-    stem = re.sub(r'[\s_]*\(?benchmark\)?$', '', stem)
-    return re.sub(r'[\s_-]+', '-', stem).strip('-')
+song_key = ledger.song_key
 
 
 def count_bars(path):

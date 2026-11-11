@@ -8,12 +8,19 @@ Pending plays are the files in the plays folder that are not in the log. Each is
 the benchmarks folder by name: <song>_play_<YYYYMMDD>.mid (the play date; older <song>_play[N].mid also works) with
 <song>_benchmark.mxl (case ignored).
 
+Matches: a run may instead be driven by a matches file, {play file: benchmark file}, made before the run by a person (or by
+Claude, who decides which pairs are high confidence and leaves the rest out). Then file names need not follow the
+<song>_play / <song>_benchmark convention. read_matches checks the file and refuses the whole run if anything in it is wrong;
+suggest ranks benchmarks for each play to help whoever writes the matches.
+
 Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
 Needs: stdlib only
 """
 import datetime
+import difflib
 import hashlib
+import json
 import os
 import re
 
@@ -44,10 +51,10 @@ def created_date(path):
     return datetime.datetime.fromtimestamp(t).strftime('%Y%m%d')
 
 
-def final_names(play_paths, archive_dir):
+def final_names(play_paths, archive_dir, song_of=None):
     """{play path: new file name} <song>_play_<creation date>.mid for each play, unique among themselves and among
     the files already in archive_dir (a second play of one song on one day takes _2, _3, in creation order).
-    Plays not named <song>_play... are left out."""
+    Plays not named <song>_play... are left out, unless song_of ({play path: song name}) says what song each one is."""
     def born(p):
         st = os.stat(p)
         return (getattr(st, 'st_birthtime', None) or st.st_mtime, os.path.basename(p))
@@ -56,10 +63,14 @@ def final_names(play_paths, archive_dir):
     for p in sorted(play_paths, key=born):
         base_name = os.path.basename(p)
         stem, ext = os.path.splitext(base_name)
-        m = PLAY_RE.match(stem)
-        if not m:
-            continue
-        base = f"{m.group('song')}_play_{created_date(p)}"
+        if song_of is not None:
+            song = song_of[p]
+        else:
+            m = PLAY_RE.match(stem)
+            if not m:
+                continue
+            song = m.group('song')
+        base = f"{song}_play_{created_date(p)}"
         n, cand = 1, f"{base}{ext.lower()}"
         while cand.lower() in taken:
             n += 1
@@ -67,6 +78,73 @@ def final_names(play_paths, archive_dir):
         taken.add(cand.lower())
         names[p] = cand
     return names
+
+
+def song_key(file_name):
+    """A song's name as a comparable key: 'There Are Worse Things I Could Do (benchmark).mxl' and
+    'there-are-worse-things-i-could-do_benchmark.mxl' both give 'there-are-worse-things-i-could-do'."""
+    stem = os.path.splitext(os.path.basename(file_name))[0].lower()
+    stem = re.sub(r'[\s_]*\(?benchmark\)?$', '', stem)
+    return re.sub(r'[\s_-]+', '-', stem).strip('-')
+
+
+def play_key(play_file):
+    """The song part of a play's name ('light-of-a-clear-blue_play7.mid' -> 'light-of-a-clear-blue'), as a key."""
+    stem = os.path.splitext(os.path.basename(play_file))[0]
+    m = PLAY_RE.match(stem)
+    return song_key(m.group('song') if m else stem)
+
+
+def _listed(folder, exts):
+    return sorted(f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f)) and not f.startswith('.')
+                  and f.lower().endswith(exts)) if os.path.isdir(folder) else []
+
+
+def read_matches(path, plays_dir, benchmarks_dir):
+    """Load a matches file ({play file: benchmark file}) and check it. Returns {benchmark: [plays]}. Raises SystemExit naming
+    every problem (a play or benchmark that is not in its folder, a play listed twice) so that nothing runs on a bad file."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"matches file {path}: {e}")
+    if not isinstance(data, dict):
+        raise SystemExit(f"matches file {path}: expected {{play file: benchmark file}}")
+    plays = set(_listed(plays_dir, ('.mid', '.midi')))
+    benches = set(_listed(benchmarks_dir, ('.mxl',)))
+    problems, todo = [], {}
+    for play, bench in data.items():
+        if play not in plays:
+            problems.append(f"play not in {plays_dir}: {play}")
+        if bench not in benches:
+            problems.append(f"benchmark not in {benchmarks_dir}: {bench} (for {play})")
+        if play in plays and bench in benches:
+            todo.setdefault(bench, []).append(play)
+    if problems:
+        raise SystemExit("matches refused, nothing was run:\n  " + "\n  ".join(problems))
+    return {b: sorted(v) for b, v in todo.items()}
+
+
+def suggest(plays_dir, benchmarks_dir):
+    """For each play in plays_dir: (play, best benchmark or None, score 0-1, why). A score of 1.0 means the song names are
+    identical once normalised; 0.9 means one is the other plus whole words; below that is a spelling-level guess only."""
+    benches = _listed(benchmarks_dir, ('.mxl',))
+    out = []
+    for play in _listed(plays_dir, ('.mid', '.midi')):
+        pk = play_key(play)
+        best = (None, 0.0, "no benchmark")
+        for b in benches:
+            bk = song_key(b)
+            if pk == bk:
+                cand = (b, 1.0, "same name")
+            elif bk.startswith(pk + '-') or pk.startswith(bk + '-'):
+                cand = (b, 0.9, "one name is the other plus whole words")
+            else:
+                cand = (b, round(difflib.SequenceMatcher(None, pk, bk).ratio() * 0.85, 2), "similar spelling")
+            if cand[1] > best[1]:
+                best = cand
+        out.append((play, *(best if best[1] >= 0.5 else (None, best[1], "no benchmark close"))))
+    return out
 
 
 def _row_line(row):
