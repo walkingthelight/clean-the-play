@@ -1,0 +1,89 @@
+# Changelog
+Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
+
+## 2026-11-11 (Clean the Play: rounded-down chords fixed in the run)
+### Changed
+- `run.py` (`process_paths`, new `extend=True` argument): every transcription is passed through `extend_notes.process_score` before it is written, so P2 chords rounded down to the benchmark note are already lengthened in new outputs; the per-play line reports how many. `extend=False` reproduces the old output exactly (use it to compare against archived sets). Checked on Alone: the run's output equals the file corrected afterwards by `extend_notes.py`. `extend_notes.py` is still the tool for existing files and is idempotent.
+
+## 2026-11-11 (Clean the Play: mxl_to_mp3)
+### Added
+- `clean_the_play/mxl_to_mp3.py SRC [--out DIR] [--force]`: exports every `.mxl` in SRC to MP3 with MuseScore 4 in two single-launch `-j` batches (.mxl -> temporary .mscz, then .mscz -> .mp3), writing the Muse Sounds Grand Piano into each temporary score's `audiosettings.json` for both parts (the benchmark melody otherwise plays on the MS Basic soundfont). Output default `SRC/mp3_muse`; existing MP3s skipped.
+
+## 2026-11-11 (Clean the Play: extend_notes)
+### Added
+- `clean_the_play/extend_notes.py`: writes corrected COPIES (`_transcripts/_corrected/`, same file names; dry run unless `--apply`) of every `*_transcribed.mxl` in `_transcripts` and `_best`, lengthening a P2 chord that is shorter than the P1 (benchmark) note at the same beat and followed by a rest at least as long as the shortfall; the rest shrinks to match. Left alone: triplets/tuplets, chords with other chords played while the benchmark note is held (rest shorter than the shortfall), matches through an inner note only, tied chords, multi-voice bars. Skips files with a hand-corrected `.mscz` beside them. Checked against Carlos's own edits on 5 files (231 of 246 changes identical). Test added.
+
+## 2026-11-11 (Clean the Play: file names `<song name> <YYMMDD>`)
+### Changed
+- `run.py --pending`: a run's plays are filed as `<song name> <YYMMDD>.mid` (creation date; `_2`, `_3` for the same song and day) and its transcriptions are named the same, `<song name> <YYMMDD>.mxl`, dropping `_play` and `_transcribed`. The song name is the benchmark's (`ledger.song_key`). Single-set and `--batch` modes still write `<midi stem>_transcribed.mxl`. Benchmark names are unchanged.
+- `best_transcripts.py` and `extend_notes.py` take any `.mxl` in the transcripts folder (old `_transcribed.mxl` names and new ones); `best_transcripts` still groups by the log's benchmark. Tests updated.
+
+## 2026-11-11 (Clean the Play: take-marker bars, benchmark instrument)
+### Changed
+- Take markers: between two takes the output now has two marker bars, each a full bar of the benchmark's meter. P2: a C major chord (C4 E4 G4) filling the first bar (a whole note in 4/4; the bar's own length in other meters, tied if needed), then an empty bar. P1: two bar rests, so both parts stay the same length. The first bar of P2's chord carries the label `take marker`. Marker bars are not counted in bars out, skip percentages, the log or `best_transcripts` (which subtracts them); the report has a `take marker` row. Bars out, skipped and the transcription of every real bar are unchanged.
+- Part 1 takes the benchmark's instrument name and MIDI program (`align_lib.benchmark_instrument` -> `info['instrument']`) instead of the fixed "Melody (benchmark)" / program 53; when the benchmark names none, the old values are used. Tests added.
+
+## 2026-11-10 (Clean the Play: matches file instead of exact names)
+### Added
+- `run.py --pending --matches FILE`: the pairs come from a JSON `{play file: benchmark file}` made before the run (by Claude, who leaves out anything that is not a high-confidence match), so file names need not follow `<song>_play` / `<song>_benchmark`. The file is checked whole first and one wrong entry (missing play or benchmark) refuses the run. Only listed plays run; the rest stay in `_to_be_processed/`. A filed play is named after its benchmark's song (`<song>_play_<YYYYMMDD>.mid`). Without `--matches` the name-based pairing is unchanged.
+- `run.py --suggest [PLAYS [BENCHMARKS]]`: ranks the benchmarks for each play (1.0 same name, 0.9 one name is the other plus whole words, lower is spelling-level only) to help write the matches file; changes nothing.
+- `ledger.read_matches / suggest / song_key / play_key`; `final_names(song_of=)`; `pa/paths.py`: `CLEAN_THE_PLAY_MATCHES`. `best_transcripts` now uses `ledger.song_key`. Tests added.
+
+## 2026-11-09 (Clean the Play: any benchmark divisions)
+### Changed
+- `align_lib.parse_score` no longer requires the benchmark's `<divisions>` to be even, only constant: MuseScore writes `divisions=1` for a score with nothing shorter than a quarter note (abide-with-me), and a re-export does not change that. `transcribe.build_score` scales the output grid to the smallest multiple of the benchmark's divisions that holds a sixteenth (1->4, 2->4, 3->12, 6->12). Test added.
+
+## 2026-11-08 (Clean the Play: best transcription ranked by skip share)
+### Changed
+- `best_transcripts.py`: the winner of a song is the transcription with the lowest percentage of skipped bars (was the lowest count, which favoured short fragments). A file in `_best` that stops being its song's winner is moved back to `_transcripts/`. New flags: SHORT (a zero-skip winner with under half the bars of the song's longest take; still moved) and BAD (the song's best take is over 40% skipped; nothing moved). Tests updated.
+
+## 2026-11-08 (Clean the Play: bad runs are flagged)
+### Added
+- `run.py --pending` flags a play with more than 40% of its bars skipped (or nothing aligned): a `FLAG bad run` line as it is filed, a closing `BAD RUNS` list, and `BAD RUN, <n>% skipped: bad` in the log's Note column. Nothing is deleted or held back; the flag is only a signal.
+
+## 2026-11-08 (Clean the Play: best transcription per song)
+### Added
+- `clean_the_play/best_transcripts.py`: on-demand post-process, not part of the run. Groups the transcripts by song (benchmark in the log, old and new benchmark names unified), picks the one with the fewest skipped bars (counted from the file; ties go to more bars), and moves it to `_transcripts/_best/` (files already in `_best` count as candidates, so a re-run never moves a worse take over a better one). `--list` only prints the choice. Tests added.
+
+## 2026-11-08 (Clean the Play: --pending reads _to_be_processed)
+### Changed
+- `run.py --pending`: the jobs are the plays in `working files/_to_be_processed/` (no longer "plays in `_plays/` not in the log"). Each is paired by name with `<song>_benchmark.mxl` in `_benchmarks/` (benchmarks stay there), written to `_transcripts/`, then moved to `_plays/` (a name already in `_plays/` is filed with the date added; nothing is overwritten). Plays with no benchmark, and plays whose benchmark is refused, stay in `_to_be_processed/`. The log is now a record only. New `--archive DIR`; default `--out` is `_transcripts/`; `pa/paths.py` gains `CLEAN_THE_PLAY_TRANSCRIPTS`. Test added.
+- After a play is transcribed, `--pending` renames it `<song>_play_<YYYYMMDD>.mid` (the file's creation date, `st_birthtime`; `_2`, `_3` for the same song and day, never overwriting) before filing it in `_plays/`; outputs carry the new name. Plays may arrive under any `<song>_play...` name (`ledger.PLAY_SUFFIX`, also used by `--batch`). `--list` shows the new names. `ledger.created_date` / `final_names`; `process_paths(stems=)`; `file_play` refuses to overwrite. Tests updated.
+
+## 2026-11-07 (Clean the Play: processing log and --pending runs)
+### Added
+- `clean_the_play/ledger.py`: the processing log (`clean_the_play_log.md`, a Markdown table: when, play, benchmark, bars, skipped, output, report, content hash) and the pending-plays logic.
+- `run.py --pending [--list] [PLAYS [BENCHMARKS]] [--out] [--reports] [--log]`: runs every play in `_plays/` that is not in the log, pairing each with `<song>_benchmark.mxl` in `_benchmarks/`; plays without a benchmark wait. A play counts as done when its name and content hash are in the log. `--list` only reports. Reports from this mode are dated (`..._transcription_report_<date>.md`, `_2` for a second run the same day) so a later run for the same benchmark never overwrites an earlier report. `process_set` is now a thin wrapper over `process_paths` (output unchanged; single-set and `--batch` modes checked identical).
+- `pa/paths.py`: `CLEAN_THE_PLAY_BENCHMARKS`, `CLEAN_THE_PLAY_PLAYS`, `CLEAN_THE_PLAY_LOG`. Tests added.
+
+## 2026-11-07 (Clean the Play: reports go to _reports)
+### Changed
+- `clean_the_play/run.py`: transcription reports are saved in `working files/_reports/` (`pa.paths.CLEAN_THE_PLAY_REPORTS`). `--batch` takes `--reports DIR` (default that folder; when `--out` is given without `--reports`, reports go to OUT). Single-set mode writes its report to FOLDER/_reports when that folder exists, else to FOLDER.
+
+## 2026-11-07 (Clean the Play: case-insensitive batch pairing)
+### Changed
+- `clean_the_play/run.py --batch`: `<song>_benchmark` / `<song>_play[N]` names are paired ignoring case (macOS filenames are case-insensitive); test extended.
+
+## 2026-11-07 (Clean the Play: skip-rate bands in reports)
+### Added
+- `clean_the_play/report.py`: each file's summary line now ends with its skip rate and a band (under 10% excellent, up to 20% good, up to 25% not great but usable, up to 40% shaky, above 40% bad). Guidance only, from Carlos; test added.
+
+## 2026-11-07 (Clean the Play: batch mode)
+### Added
+- `clean_the_play/run.py --batch [FOLDER] [--out OUT]`: pairs `<song>_benchmark.mxl` with `<song>_play[N].mid` in a folder (default `_to_be_processed`), refuses to start if any file is unmatched, runs each song on its own (a refused benchmark stops that song only) and writes the usual `_transcribed.mxl` + report to OUT (default the project folder). Single-set mode is unchanged. `pa/paths.py`: `CLEAN_THE_PLAY_BATCH`, `CLEAN_THE_PLAY_PROJECT`. Test added.
+
+## 2026-11-01 (Clean the Play: any even divisions; P2 bars always add up)
+### Changed
+- `align_lib.parse_score` accepts any even, constant `<divisions>` (was 4 only); triplets and dotted quarters parse to exact quarter-beat positions.
+- `transcribe`: output divisions = the benchmark's, doubled when not a multiple of 4 (P1 durations scaled); P2 rounds each note's end point instead of its length, so every P2 bar equals its P1 bar. Output for divisions-4 sets is unchanged (checked on all archived sets; LoCBM archives predate the accompaniment-aware placement).
+
+## 2026-11-01 (Clean the Play: benchmark must be a single line)
+### Changed
+- `clean_the_play/align_lib.py`: `parse_score` stops with a clear message when a benchmark bar has stacked notes (`<chord/>`); test added.
+
+## 2026-10-29 (Clean the Play: scripts moved into the repo; no data touched)
+### Added
+- `py scripts/clean_the_play/` (`run.py`, `transcribe.py`, `align_lib.py`, `markers.py`, `notes_lib.py`, `report.py`): melody-anchored transcription of live piano MIDI against one benchmark `.mxl`; one `<stem>_transcribed.mxl` per MIDI file plus `<benchmark>_transcription_report.md` in the data folder. Meter, pickup bars and key-aware spelling come from the benchmark; MIDI 96+ markers split takes; pauses, re-struck held notes, bar-line carry and slot shifting place accompaniment (rules in the project's `clean_the_play_brief.md`). Moved here from the project folder, where it was developed and committed separately (the project folder keeps no scripts).
+- `pa/paths.py`: `CLEAN_THE_PLAY` (the project's `working files` folder; top level only, subfolders are archives and never read).
+- `tests/test_clean_the_play.py` (9 tests, synthetic inputs); `mido` added to `requirements.txt`.
+

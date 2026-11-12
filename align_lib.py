@@ -97,8 +97,18 @@ def parse_score(xml_path):
         if a['measure'] not in seen:
             seen.add(a['measure'])
             first_in_measure[i] = True
-    info = dict(spell=spell, fifths=measures[0]['fifths'], divisions=divisions)
+    info = dict(spell=spell, fifths=measures[0]['fifths'], divisions=divisions, instrument=benchmark_instrument(root))
     return root, part, measures, flat, first_in_measure, info
+
+
+def benchmark_instrument(root):
+    """(name, MIDI program) the benchmark's part is set to, e.g. ('Soprano', 53); a missing piece is None."""
+    sp = root.find('part-list/score-part')
+    if sp is None:
+        return None, None
+    name = sp.findtext('score-instrument/instrument-name') or sp.findtext('part-name')
+    prog = sp.findtext('midi-instrument/midi-program')
+    return (name.strip() if name and name.strip() else None), (int(prog) if prog and prog.strip().isdigit() else None)
 
 
 # --------------------------------------------------------------------------- clusters

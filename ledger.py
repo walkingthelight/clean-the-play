@@ -5,8 +5,8 @@ a row has the same file name and the same content hash; a play whose name is in 
 changed is treated as new. Delete a row (by hand) to have that play run again.
 
 Pending plays are the files in the plays folder that are not in the log. Each is paired with a benchmark in
-the benchmarks folder by name: <song>_play_<YYYYMMDD>.mid (the play date; older <song>_play[N].mid also works) with
-<song>_benchmark.mxl (case ignored).
+the benchmarks folder by name: <song>_play[N].mid with <song>_benchmark.mxl (case ignored). A play that has been run is filed as
+'<song name> <YYMMDD>.mid' (the play's creation date).
 
 Matches: a run may instead be driven by a matches file, {play file: benchmark file}, made before the run by a person (or by
 Claude, who decides which pairs are high confidence and leaves the rest out). Then file names need not follow the
@@ -44,16 +44,16 @@ def play_sha(path):
     return h.hexdigest()[:10]
 
 
-def created_date(path):
-    """The file's creation date as YYYYMMDD (macOS birth time; the modified time where there is none)."""
+def created_date(path, fmt='%Y%m%d'):
+    """The file's creation date, YYYYMMDD unless fmt says otherwise (macOS birth time; the modified time where there is none)."""
     st = os.stat(path)
     t = getattr(st, 'st_birthtime', None) or st.st_mtime
-    return datetime.datetime.fromtimestamp(t).strftime('%Y%m%d')
+    return datetime.datetime.fromtimestamp(t).strftime(fmt)
 
 
 def final_names(play_paths, archive_dir, song_of=None):
-    """{play path: new file name} <song>_play_<creation date>.mid for each play, unique among themselves and among
-    the files already in archive_dir (a second play of one song on one day takes _2, _3, in creation order).
+    """{play path: new file name} '<song name> <YYMMDD>.mid' (the creation date) for each play, unique among themselves and
+    among the files already in archive_dir (a second play of one song on one day takes _2, _3, in creation order).
     Plays not named <song>_play... are left out, unless song_of ({play path: song name}) says what song each one is."""
     def born(p):
         st = os.stat(p)
@@ -70,7 +70,7 @@ def final_names(play_paths, archive_dir, song_of=None):
             if not m:
                 continue
             song = m.group('song')
-        base = f"{song}_play_{created_date(p)}"
+        base = f"{song} {created_date(p, '%y%m%d')}"
         n, cand = 1, f"{base}{ext.lower()}"
         while cand.lower() in taken:
             n += 1
@@ -192,7 +192,7 @@ def find_pending(plays_dir, benchmarks_dir, rows):
     """Returns (todo, waiting, misnamed, changed).
     todo      {benchmark file name: [play file names]}, plays not in the log that have a benchmark
     waiting   [(play, benchmark it would need)], plays not in the log with no benchmark yet
-    misnamed  [play], not in the log and not named <song>_play_<YYYYMMDD>
+    misnamed  [play], not in the log and not named <song>_play[N]
     changed   [play], a name that is in the log but whose content is different (these are in todo/waiting too)
     """
     benches = {}

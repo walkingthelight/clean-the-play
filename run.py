@@ -14,10 +14,10 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
   ranks the benchmarks for each play (to help write the matches file) and changes nothing.
   Without --matches, every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name with
   <song>_benchmark.mxl in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
-  files/_transcripts). A transcribed play is renamed <song>_play_<YYYYMMDD>.mid, the date being the file's creation date
+  files/_transcripts). A transcribed play is renamed '<song name> <YYMMDD>.mid', the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
   files/_plays), and gets a row in the processing log (paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
-  decide what runs. The output carries the new name: <song>_play_<YYYYMMDD>_transcribed.mxl. Plays with no benchmark yet
+  decide what runs. The transcription carries the same name: '<song name> <YYMMDD>.mxl'. Plays with no benchmark yet
   stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. Reports are dated (<benchmark stem>_transcription_report_<date>.md)
   so a later run for the same benchmark does not overwrite an earlier one.
 
@@ -82,7 +82,7 @@ def unpack_score(mxl_path, dest):
 
 
 def discover_batch(folder):
-    """Pair <song>_benchmark.mxl with <song>_play_<YYYYMMDD>.mid (or <song>_play[N].mid). Returns ([(bench, [mids])], problems)."""
+    """Pair <song>_benchmark.mxl with <song>_play[N].mid. Returns ([(bench, [mids])], problems)."""
     files = [f for f in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, f)) and not f.startswith('.')]
     mxls = [f for f in files if f.lower().endswith('.mxl') and not f.endswith('_transcribed.mxl')]
     mids = [f for f in files if f.lower().endswith(('.mid', '.midi'))]
@@ -126,27 +126,30 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
             mf = os.path.basename(mp)
             stem = os.path.splitext((stems or {}).get(mp, mf))[0]
             off, As, flog = analyse_file(mp, flat, fim)
-            insts, log, takes = [], list(flog), []
+            insts, log, takes, breaks = [], list(flog), [], []
             for A in As:
                 ins, stray = build_instances(A, flat, measures)
+                if insts and ins:
+                    breaks.append(len(insts))          # a new take: two marker bars go in before it
                 insts.extend(ins)
                 log.extend(A['log'] + stray)
                 takes.append(take_spans(A, flat))
-            results.append(dict(stem=stem, insts=insts, off=off, takes=takes, log=log))
+            results.append(dict(stem=stem, insts=insts, off=off, takes=takes, log=log, breaks=breaks))
             if not insts:
                 print(f"{stem}: nothing aligned; no output written")
                 stats.append(dict(play=mf, bars=0, skipped=0, output=""))
                 continue
-            sc = build_score(measures, insts, f"{title} - {stem} (live transcription)", info)
+            sc = build_score(measures, insts, f"{title} - {stem} (live transcription)", info, breaks=breaks)
             n_ext = len(extend_chords(sc)[0]) if extend else 0
-            xml_path = os.path.join(tmp, f"{stem}_transcribed.musicxml")
+            out_stem = stem if stems else f"{stem}_transcribed"    # a run that renames its plays names its outputs the same way
+            xml_path = os.path.join(tmp, f"{out_stem}.musicxml")
             write_xml(sc, xml_path)
-            with zipfile.ZipFile(os.path.join(out_dir, f"{stem}_transcribed.mxl"), 'w', zipfile.ZIP_DEFLATED) as z:
-                z.writestr('META-INF/container.xml', CONTAINER.format(n=f"{stem}_transcribed"))
-                z.write(xml_path, f"{stem}_transcribed.musicxml")
+            with zipfile.ZipFile(os.path.join(out_dir, f"{out_stem}.mxl"), 'w', zipfile.ZIP_DEFLATED) as z:
+                z.writestr('META-INF/container.xml', CONTAINER.format(n=out_stem))
+                z.write(xml_path, f"{out_stem}.musicxml")
             n_ok = sum(1 for x in insts if x['ok'])
             print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, octave {off}, {len(As)} take(s), {n_ext} chords lengthened")
-            stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{stem}_transcribed.mxl"))
+            stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
     rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:
         f.write(make_report(bstem, measures, results))
@@ -197,7 +200,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     for play, need in waiting:
         print(f"  waiting for a benchmark: {play} (needs {need}{'' if matches_path else ' in ' + str(benchmarks_dir)})")
     for play in misnamed:
-        print(f"  not named <song>_play_<YYYYMMDD>.mid, so not paired: {play}")
+        print(f"  not named <song>_play[N].mid, so not paired: {play}")
     if list_only or not todo:
         return
     os.makedirs(out_dir, exist_ok=True)

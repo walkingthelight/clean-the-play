@@ -243,17 +243,17 @@ class FilingPlays(unittest.TestCase):
                 p = os.path.join(src, nm)
                 open(p, 'wb').write(nm.encode())
                 made.append(p)
-            open(os.path.join(arc, 'Song_play_%s.mid' % ledger.created_date(made[0])), 'wb').write(b'old')
+            open(os.path.join(arc, 'Song %s.mid' % ledger.created_date(made[0], '%y%m%d')), 'wb').write(b'old')
             names = ledger.final_names(made, arc)
-            day = ledger.created_date(made[0])
+            day = ledger.created_date(made[0], '%y%m%d')
             self.assertEqual(sorted(names.values()),
-                             sorted([f'Song_play_{day}_2.mid', f'Song_play_{day}_3.mid', f'Other_play_{day}.mid']))
+                             sorted([f'Song {day}_2.mid', f'Song {day}_3.mid', f'Other {day}.mid']))
             first = os.path.join(src, 'Song_play.mid')
             run.file_play(first, arc, names[first])
             self.assertFalse(os.path.exists(first))
-            self.assertEqual(open(os.path.join(arc, 'Song_play_%s.mid' % day), 'rb').read(), b'old')   # untouched
+            self.assertEqual(open(os.path.join(arc, 'Song %s.mid' % day), 'rb').read(), b'old')   # untouched
             with self.assertRaises(FileExistsError):
-                run.file_play(made[1], arc, 'Song_play_%s.mid' % day)
+                run.file_play(made[1], arc, 'Song %s.mid' % day)
 
     def test_dated_play_names_pair(self):
         for stem in ('x_play_20261108', 'x_play_20261108_2', 'x_play', 'X_PLAY2'):
@@ -281,9 +281,9 @@ class BestTranscripts(unittest.TestCase):
             make('b_transcribed.mxl', 1, 10)      # 10%
             make('c_transcribed.mxl', 3, 40)      # 7.5%: more skipped bars than b, but the lower share
             make('f_transcribed.mxl', 0, 4)       # zero skipped but short: flagged
-            make('d_transcribed.mxl', 0, 5)       # a different song
-            rows = [dict(Output=f'{n}_transcribed.mxl', Benchmark='s_benchmark.mxl' if n != 'd' else 'z_benchmark.mxl')
-                    for n in 'abcdf'] + [dict(Output='e_transcribed.mxl', Benchmark='')]
+            make('d 261108.mxl', 0, 5)            # a different song, new-style file name
+            rows = [dict(Output=f'{n}_transcribed.mxl', Benchmark='s_benchmark.mxl')
+                    for n in 'abcf'] + [dict(Output='d 261108.mxl', Benchmark='z_benchmark.mxl')] + [dict(Output='e_transcribed.mxl', Benchmark='')]
             open(os.path.join(d, 'e_transcribed.mxl'), 'w').close()
             best, missing, _ = bt.choose(d, rows)
             self.assertEqual(best['s'][0], 'f_transcribed.mxl')
@@ -292,7 +292,7 @@ class BestTranscripts(unittest.TestCase):
             rows = [r for r in rows if r['Output'] != 'f_transcribed.mxl']
             best, missing, _ = bt.choose(d, rows)
             self.assertEqual(best['s'][0], 'c_transcribed.mxl')
-            self.assertEqual(best['z'][0], 'd_transcribed.mxl')
+            self.assertEqual(best['z'][0], 'd 261108.mxl')
             self.assertEqual(missing, ['e_transcribed.mxl'])
 
 
@@ -323,7 +323,7 @@ class Matches(unittest.TestCase):
         d = self._dirs()
         p = str(d / "plays" / "odd name.mid")
         names = ledger.final_names([p], str(d / "arc"), {p: ledger.song_key("Some Song (benchmark).mxl")})
-        self.assertEqual(list(names.values())[0], f"some-song_play_{ledger.created_date(p)}.mid")
+        self.assertEqual(list(names.values())[0], f"some-song {ledger.created_date(p, '%y%m%d')}.mid")
 
     def test_suggest_scores_whole_word_extensions_high_and_lookalikes_low(self):
         d = self._dirs()
@@ -332,3 +332,41 @@ class Matches(unittest.TestCase):
         got = {p: (b, s) for p, b, s, _ in ledger.suggest(str(d / "plays"), str(d / "bench"))}
         self.assertEqual(got["light-of-a-clear-blue_play7.mid"], ("light-of-a-clear-blue-morning_benchmark.mxl", 0.9))
         self.assertLess(got["some-sing_play.mid"][1], 0.9)
+
+
+class TakeMarkerBars(unittest.TestCase):
+    def _bars(self, beats, beat_type):
+        m = dict(beats=beats, beat_type=beat_type, fifths=0, implicit=False, len=beats * 4.0 / beat_type)
+        p1a, p1b, p2a, p2b = transcribe.take_marker_bars(7, m, m, 4, {})
+        return p1a, p1b, p2a, p2b
+
+    def _durs(self, me):
+        return [(n.find('duration').text, n.find('chord') is not None, n.find('rest') is not None,
+                 n.findtext('pitch/step'), n.findtext('pitch/octave')) for n in me.findall('note')]
+
+    def test_four_four_is_a_whole_note_c_major_chord_then_an_empty_bar(self):
+        p1a, p1b, p2a, p2b = self._bars(4, 4)
+        self.assertEqual([m.get('number') for m in (p1a, p1b, p2a, p2b)], ['7', '8', '7', '8'])
+        self.assertEqual(self._durs(p2a), [('16', False, False, 'C', '4'), ('16', True, False, 'E', '4'), ('16', True, False, 'G', '4')])
+        self.assertEqual(p2a.find('note/type').text, 'whole')
+        for bar in (p1a, p1b, p2b):
+            self.assertEqual(self._durs(bar), [('16', False, True, None, None)])      # one bar rest, a full bar long
+
+    def test_other_meters_fill_the_whole_bar(self):
+        for beats, bt, total in ((3, 4, 12), (2, 4, 8), (6, 8, 12), (5, 4, 20)):
+            _, _, p2a, p2b = self._bars(beats, bt)
+            lengths = [int(n.find('duration').text) for n in p2a.findall('note') if n.find('chord') is None]
+            self.assertEqual(sum(lengths), total)
+            self.assertEqual(int(p2b.find('note/duration').text), total)
+
+    def test_benchmark_instrument_is_read(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / "s.xml"
+        p.write_text('<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>x</part-name>'
+                     '<score-instrument id="I"><instrument-name>Flute</instrument-name></score-instrument>'
+                     '<midi-instrument id="I"><midi-program>74</midi-program></midi-instrument></score-part></part-list>'
+                     '<part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key>'
+                     '<time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+                     '<note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration></note></measure></part></score-partwise>')
+        *_, info = align_lib.parse_score(str(p))
+        self.assertEqual(info["instrument"], ("Flute", 74))

@@ -3,8 +3,8 @@
 
 Not part of the Clean the Play run. Usage: python3 best_transcripts.py [--list] [--transcripts DIR] [--log FILE]
 
-Every *_transcribed.mxl in the transcripts folder (top level) and in _best is grouped by song, taken from the benchmark named in
-the processing log (names like "There Are Worse Things I Could Do (benchmark).mxl" and "there-are-worse-things-i-could-do_benchmark.mxl"
+Every .mxl in the transcripts folder (top level) and in _best is grouped by song, taken from the benchmark named in
+the processing log (old '<play>_transcribed.mxl' and new '<song name> <YYMMDD>.mxl' names alike; benchmark names like "There Are Worse Things I Could Do (benchmark).mxl" and "there-are-worse-things-i-could-do_benchmark.mxl"
 are the same song). Quality is the share of bars skipped, counted from the SKIPPED labels in the file itself: the lowest
 percentage wins, so a short take has no edge over a long one. Ties go to the transcription with more bars, then to the later
 file name. The winner is moved into DIR/_best; a file in _best that is no longer its song's winner is moved back to DIR.
@@ -31,10 +31,10 @@ song_key = ledger.song_key
 
 
 def count_bars(path):
-    """(skipped bars, bars) of a transcription, read from the file."""
+    """(skipped bars, bars) of a transcription, read from the file. The two marker bars between takes are not bars."""
     with zipfile.ZipFile(path) as z:
         xml = z.read([n for n in z.namelist() if n.endswith('.musicxml')][0]).decode('utf-8')
-    return xml.count('SKIPPED'), xml.count('<measure ') // 2      # two parts, same bar count
+    return xml.count('SKIPPED'), xml.count('<measure ') // 2 - 2 * xml.count('>take marker<')      # two parts, same bar count
 
 
 BAD_ABOVE = 0.40          # a song whose best take skips more than this share has no usable transcription
@@ -54,7 +54,7 @@ def choose(transcripts_dir, log_rows):
     for folder in (transcripts_dir, best_dir):
         for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             p = os.path.join(folder, f)
-            if not (os.path.isfile(p) and f.lower().endswith('_transcribed.mxl')) or f.startswith('.'):
+            if not (os.path.isfile(p) and f.lower().endswith('.mxl')) or f.startswith('.'):
                 continue
             if f not in song_of:
                 not_in_log.append(f)

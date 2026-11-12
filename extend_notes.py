@@ -2,7 +2,7 @@
 """Lengthen P2 chords that were "rounded down" to the benchmark note they sit under. run.py applies this to every new
 transcription; this script does the same to finished .mxl files, writing corrected COPIES.
 
-Inputs: every *_transcribed.mxl in the transcripts folder (top level and _best). A transcription whose folder also holds a
+Inputs: every .mxl in the transcripts folder (top level and _best). A transcription whose folder also holds a
 hand-corrected .mscz of the same name is left out. Outputs: copies with the same file names in DIR/_corrected, plus
 extend_notes_report.md there. The originals are never touched. Dry run by default; --apply writes.
 Usage: python3 extend_notes.py [--apply] [--transcripts DIR] [--out DIR]
@@ -195,10 +195,10 @@ def write_copy(src, root, member, dst):
 
 
 def candidates(folder):
-    """*_transcribed.mxl in folder and folder/_best, minus those with a hand-corrected .mscz beside them."""
+    """every .mxl in folder and folder/_best, minus those with a hand-corrected .mscz beside them."""
     found, left_out = [], []
     for d in (folder, folder / '_best'):
-        for f in sorted(d.glob('*_transcribed.mxl')):
+        for f in sorted(d.glob('*.mxl')):
             (left_out if f.with_suffix('.mscz').exists() else found).append(f)
     return found, left_out
 
