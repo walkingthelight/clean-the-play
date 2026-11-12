@@ -1,0 +1,32 @@
+# clean-the-play
+
+Melody-anchored transcription of a live MIDI performance into MusicXML. A played take is aligned against a clean melody
+score (the "benchmark"), so wrong notes, restarts and timing drift in the performance are resolved against what was meant.
+
+## Pieces
+
+| Script | What it does |
+|---|---|
+| `run.py` | Folder-driven runner (`--pending`, `--batch`, `--matches`, `--suggest`); the normal entry point |
+| `transcribe.py` | Transcribe one MIDI take against one benchmark into MusicXML |
+| `align_lib.py`, `notes_lib.py` | Alignment against the benchmark; MIDI reading |
+| `markers.py` | Take markers: three or more very high notes (MIDI 96+) close together mean "starting over" |
+| `extend_notes.py` | Lengthen chords that were rounded down to the benchmark note they sit under |
+| `ledger.py`, `report.py` | Processing log; per-run Markdown report |
+| `best_transcripts.py` | Move the best transcription of each song into `_best` |
+| `mxl_to_mp3.py` | Export MusicXML to MP3 with MuseScore 4 (Muse Sounds Grand Piano) |
+
+`run.py` documents its modes in its docstring; start with `python3 run.py --pending --list`.
+
+## Setup
+
+- `pip install -r requirements.txt` (needs `mido`); MuseScore 4 only for `mxl_to_mp3.py`
+- Data folders: edit `paths.py` or set `CTP_WORKING_FOLDER`. Data is never stored in this repo.
+
+## Tests
+
+```
+python3 -m unittest discover tests -v
+```
+
+Split out of the Personal Archaeology scripts repo with its history preserved.

@@ -1,0 +1,2 @@
+# pip dependencies for Clean the Play. mxl_to_mp3.py also needs MuseScore 4 with Muse Sounds (not pip).
+mido>=1.3
