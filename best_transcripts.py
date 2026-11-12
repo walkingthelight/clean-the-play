@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """On-demand post-process: move the best transcription of each song into _transcripts/_best.
 
-Not part of the Clean the Play run. Usage: python3 "py scripts/clean_the_play/best_transcripts.py" [--list] [--transcripts DIR] [--log FILE]
+Not part of the Clean the Play run. Usage: python3 best_transcripts.py [--list] [--transcripts DIR] [--log FILE]
 
 Every *_transcribed.mxl in the transcripts folder (top level) and in _best is grouped by song, taken from the benchmark named in
 the processing log (names like "There Are Worse Things I Could Do (benchmark).mxl" and "there-are-worse-things-i-could-do_benchmark.mxl"
@@ -14,7 +14,7 @@ and nothing is moved for it. --list only prints the choice. A transcript with no
 
 Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
-Needs: stdlib only; pa.paths
+Needs: stdlib only; paths
 """
 import os
 import shutil
@@ -22,9 +22,8 @@ import sys
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pa import paths  # noqa: E402
+import paths  # noqa: E402
 import ledger  # noqa: E402
 
 

@@ -3,7 +3,7 @@
 the Muse Sounds "Grand Piano".
 
 Inputs: *.mxl directly in SRC (not subfolders). Outputs: <name>.mp3 in OUT (default SRC/mp3_muse); existing MP3s are skipped
-(use --force to redo). Usage: python3 "py scripts/clean_the_play/mxl_to_mp3.py" SRC [--out DIR] [--force]
+(use --force to redo). Usage: python3 mxl_to_mp3.py SRC [--out DIR] [--force]
 
 Why two passes: MuseScore's command line plays an imported .mxl with its default sounds, so the part sounds are set in the
 score's audiosettings.json, which only a .mscz carries. Pass 1 converts every .mxl to a temporary .mscz (one MuseScore launch,

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Folder-driven runner.
 
-Usage: python3 "py scripts/clean_the_play/run.py" [FOLDER]                  (default: pa.paths.CLEAN_THE_PLAY)
-       python3 "py scripts/clean_the_play/run.py" --batch [FOLDER] [--out OUT] [--reports DIR]
-          (defaults: FOLDER pa.paths.CLEAN_THE_PLAY_BATCH; OUT pa.paths.CLEAN_THE_PLAY_PROJECT; DIR pa.paths.CLEAN_THE_PLAY_REPORTS,
+Usage: python3 run.py [FOLDER]                  (default: paths.CLEAN_THE_PLAY)
+       python3 run.py --batch [FOLDER] [--out OUT] [--reports DIR]
+          (defaults: FOLDER paths.CLEAN_THE_PLAY_BATCH; OUT paths.CLEAN_THE_PLAY_PROJECT; DIR paths.CLEAN_THE_PLAY_REPORTS,
            or OUT when --out is given)
 
-Pending (the normal way): python3 "py scripts/clean_the_play/run.py" --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--reports DIR] [--archive DIR] [--log FILE]
-       python3 "py scripts/clean_the_play/run.py" --suggest [PLAYS [BENCHMARKS]]
-  With --matches FILE (a JSON {play file: benchmark file}, made before the run: pa.paths.CLEAN_THE_PLAY_MATCHES), only the plays
+Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--reports DIR] [--archive DIR] [--log FILE]
+       python3 run.py --suggest [PLAYS [BENCHMARKS]]
+  With --matches FILE (a JSON {play file: benchmark file}, made before the run: paths.CLEAN_THE_PLAY_MATCHES), only the plays
   listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
   ranks the benchmarks for each play (to help write the matches file) and changes nothing.
@@ -16,7 +16,7 @@ Pending (the normal way): python3 "py scripts/clean_the_play/run.py" --pending [
   <song>_benchmark.mxl in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
   files/_transcripts). A transcribed play is renamed <song>_play_<YYYYMMDD>.mid, the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
-  files/_plays), and gets a row in the processing log (pa.paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
+  files/_plays), and gets a row in the processing log (paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
   decide what runs. The output carries the new name: <song>_play_<YYYYMMDD>_transcribed.mxl. Plays with no benchmark yet
   stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. Reports are dated (<benchmark stem>_transcription_report_<date>.md)
   so a later run for the same benchmark does not overwrite an earlier one.
@@ -35,7 +35,7 @@ on its own; the transcriptions go to OUT, the reports to DIR, nothing is written
 
 Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
-Needs: pip: mido; pa.paths
+Needs: pip: mido; paths
 """
 import datetime
 import os
@@ -48,8 +48,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))   # repo root, for pa.paths
-from pa import paths  # noqa: E402
+import paths  # noqa: E402
 from align_lib import parse_score  # noqa: E402
 from transcribe import analyse_file, build_instances, build_score, write_xml  # noqa: E402
 from extend_notes import process_score as extend_chords  # noqa: E402

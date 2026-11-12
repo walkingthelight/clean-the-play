@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Data (benchmarks, MIDI takes, transcriptions, reports) lives outside the repo; see paths.py
+*.mid
+*.midi
+*.mxl
+*.musicxml
+*.mp3
