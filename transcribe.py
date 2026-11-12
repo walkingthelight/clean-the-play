@@ -501,6 +501,36 @@ def attributes_el(m, prev, first, clef_octave=None, div=4):
     return at
 
 
+MARKER_LABEL = 'take marker'
+MARKER_SPELL = {0: ('C', 0), 4: ('E', 0), 7: ('G', 0)}
+
+
+def take_marker_bars(num, m, prev, div, spell):
+    """The two bars between takes, as (P1 bar, P1 bar, P2 bar, P2 bar) numbered num and num+1. Each is a full bar of the
+    benchmark's meter (m): P1 holds two bar rests; P2 holds a C major chord (C4 E4 G4) filling the first bar, then a bar rest."""
+    total = m['beats'] * 16 // m['beat_type']          # sixteenths in a full bar (a whole note in 4/4)
+    out = []
+    for part in ('P1', 'P2'):
+        for k in (0, 1):
+            me = ET.Element('measure')
+            me.set('number', str(num + k))
+            at = attributes_el(m, prev, False, div=div) if k == 0 else None
+            if at is not None:
+                me.append(at)
+            if part == 'P2' and k == 0:
+                words_dir(me, MARKER_LABEL)
+                parts = legal_split(total)
+                for j, v in enumerate(parts):
+                    note_el(me, [60, 64, 67], v, MARKER_SPELL, tie_start=j < len(parts) - 1, tie_stop=j > 0, div=div)
+            else:
+                nt = ET.SubElement(me, 'note')
+                ET.SubElement(nt, 'rest').set('measure', 'yes')
+                ET.SubElement(nt, 'duration').text = str(total * div // 4)
+                ET.SubElement(nt, 'voice').text = '1'
+            out.append(me)
+    return tuple(out)
+
+
 def piano_measure(num, m, inst, label_note, spell, prev, first, div=4):
     """m: the benchmark measure this bar copies (its length and meter apply)."""
     me = ET.Element('measure')
@@ -567,7 +597,7 @@ def drop_ties(mel, kind):
             nt.remove(nots)
 
 
-def build_score(measures, insts, title, info):
+def build_score(measures, insts, title, info, breaks=None):
     spell = make_spell(info)
     # the output needs a sixteenth to be a whole number of divisions: scale the benchmark's up (1->4, 2->4, 3->12, 6->12) when it is not
     src_div = info['divisions']
@@ -580,7 +610,8 @@ def build_score(measures, insts, title, info):
     enc = ET.SubElement(ident, 'encoding')
     ET.SubElement(enc, 'software').text = 'Claude (melody-anchored MIDI transcription)'
     pl = ET.SubElement(sc, 'part-list')
-    for pid, nm, prog in (('P1', 'Melody (benchmark)', 53), ('P2', 'Piano (live transcription)', 1)):
+    inst_name, inst_prog = info.get('instrument') or (None, None)     # part 1 keeps the benchmark's own instrument
+    for pid, nm, prog in (('P1', inst_name or 'Melody (benchmark)', inst_prog or 53), ('P2', 'Piano (live transcription)', 1)):
         sp = ET.SubElement(pl, 'score-part')
         sp.set('id', pid)
         ET.SubElement(sp, 'part-name').text = nm
@@ -596,13 +627,23 @@ def build_score(measures, insts, title, info):
     first_clef = first_m.find('attributes/clef')
     tempo_dirs = [d for d in first_m.findall('direction') if is_tempo_dir(d)]
     prev = None
+    breaks = set(breaks or ())          # indexes (0-based) of the bars that open a new take after the first
+    n = 0                               # output bar number: real bars plus the two marker bars at each take change
     for i, inst in enumerate(insts, start=1):
         m = measures[inst['mi']]
         src = m['elem']
-        first = i == 1
+        if (i - 1) in breaks:
+            mk1, mk2, pm1, pm2 = take_marker_bars(n + 1, m, prev, out_div, spell)
+            p1.extend((mk1, mk2))
+            p2.extend((pm1, pm2))
+            n += 2
+            prev = m
+        n += 1
+        first = n == 1
+        after_break = (i - 1) in breaks
         mel = copy.deepcopy(src)
         strip_layout(mel)
-        mel.set('number', str(i))
+        mel.set('number', str(n))
         if out_div != src_div:
             for dur_el in mel.iter('duration'):
                 dur_el.text = str(int(dur_el.text) * out_div // src_div)
@@ -626,9 +667,9 @@ def build_score(measures, insts, title, info):
                 mel.insert(1 + k, d)
         # a tie with nowhere to land (the next output bar is not the next score bar) is cut
         nxt = insts[i]['mi'] if i < len(insts) else None
-        if nxt != inst['mi'] + 1:
+        if nxt != inst['mi'] + 1 or i in breaks:
             drop_ties(mel, 'start')
-        if first or insts[i - 2]['mi'] != inst['mi'] - 1:
+        if first or after_break or insts[i - 2]['mi'] != inst['mi'] - 1:
             drop_ties(mel, 'stop')
         if i == len(insts):
             bl = ET.SubElement(mel, 'barline')
@@ -637,10 +678,10 @@ def build_score(measures, insts, title, info):
         p1.append(mel)
         label = None
         if m['implicit']:
-            label = 'pickup' if i > 1 else None
-        elif str(inst['score_m']) != str(i):
+            label = 'pickup' if n > 1 else None
+        elif str(inst['score_m']) != str(n):
             label = f"= score m.{inst['score_m']}"
-        p2.append(piano_measure(i, m, inst, label, spell, prev, first, div=out_div))
+        p2.append(piano_measure(n, m, inst, label, spell, prev, first, div=out_div))
         prev = m
     return sc
 

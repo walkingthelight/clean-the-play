@@ -43,7 +43,7 @@ def make_report(bench_name, measures, results):
          + ", melody only; chord symbols ignored).\n",
          "## How each file was read\n",
          "- The live MIDI is compared only against this benchmark. Takes are never compared with each other.",
-         "- Notes at MIDI 96 and above are take markers: they are never notated, and three or more close together start a new take at the benchmark's first bar.",
+         "- Notes at MIDI 96 and above are take markers: they are never notated, and three or more close together start a new take at the benchmark's first bar. Between two takes the output has two marker bars: in the transcription a C major chord (C4 E4 G4) filling the first bar, then an empty bar; in the benchmark part two empty bars. They are not counted in the bar totals below.",
          "- Each melody note is located in the live take as a chord whose top note matches it. That chord is placed at the melody note's exact beat; bass and inner notes struck within 0.25 s before it (or quietly after it) join the chord.",
          "- Repeats, restarts and skipped notes are allowed: the output is unrolled in performance order, and each bar is labelled `= score m.N` when it differs from its output number. Repeat signs and endings in the benchmark are not interpreted; bars are matched as written.",
          "- A bar is **skipped** (blank, labelled with the reason) when: fewer than 60% of its melody notes were found with the right pitch; its melody-anchored chords sit more than 1 felt beat from steady local tempo; or extra notes cannot be placed without colliding with melody-anchored chords. The next bar restarts alignment from scratch.",
@@ -60,7 +60,13 @@ def make_report(bench_name, measures, results):
                      f"({quality(len(insts) - n_ok, len(insts))}). Octave offset {r['off']}. Takes found: {tk}.\n")
             L.append("| Out | Score | Result | Melody notes found | Notes |")
             L.append("|---|---|---|---|---|")
+            brk = set(r.get('breaks') or ())
+            out_n = 0
             for i, m in enumerate(insts, 1):
+                if (i - 1) in brk:
+                    L.append(f"| {out_n + 1}-{out_n + 2} | - | take marker | - | new take follows |")
+                    out_n += 2
+                out_n += 1
                 res = "notated" if m['ok'] else "**skipped**"
                 notes = []
                 if not m['ok']:
@@ -74,7 +80,7 @@ def make_report(bench_name, measures, results):
                 if m['ok'] and m['n_expected'] == 0 and not m['events']:
                     notes.append("no melody attack in this bar")
                 matched = f"{m['n_good']}/{m['n_expected']}" if m['n_expected'] else "-"
-                L.append(f"| {i} | {m['score_m']} | {res} | {matched} | {'; '.join(notes)} |")
+                L.append(f"| {out_n} | {m['score_m']} | {res} | {matched} | {'; '.join(notes)} |")
         if r['log']:
             L.append("")
             L.append("Stray notes handled: " + " / ".join(r['log']))
