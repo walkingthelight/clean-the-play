@@ -5,9 +5,10 @@ Not part of the Clean the Play run. Usage: python3 best_transcripts.py [--list] 
 
 Every .mxl in the transcripts folder (top level) and in _best is grouped by song, taken from the benchmark named in
 the processing log (old '<play>_transcribed.mxl' and new '<song name> <YYMMDD>.mxl' names alike; benchmark names like "There Are Worse Things I Could Do (benchmark).mxl" and "there-are-worse-things-i-could-do_benchmark.mxl"
-are the same song). Quality is the share of bars skipped, counted from the SKIPPED labels in the file itself: the lowest
-percentage wins, so a short take has no edge over a long one. Ties go to the transcription with more bars, then to the later
-file name. The winner is moved into DIR/_best; a file in _best that is no longer its song's winner is moved back to DIR.
+are the same song). Quality is the share of bars skipped, counted from the SKIPPED labels in the file itself, less a length
+bonus: score = skip rate - LENGTH_WEIGHT * log2(bars / 32), lowest wins. Each doubling of length offsets 5 points of skip
+rate, so a long take loses to a short one only when it is really worse. Ties go to the transcription with more bars, then to
+the later file name. The winner is moved into DIR/_best; a file in _best that is no longer its song's winner is moved back to DIR.
 Flags: a winner with no skipped bars that has fewer than half the bars of the song's longest transcription is marked SHORT (it is
 still moved, since a complete short take is real, but check it); a song whose best take still has over 40% skipped is a bad run
 and nothing is moved for it. --list only prints the choice. A transcript with no log row is listed and left out.
@@ -16,6 +17,7 @@ Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
 Needs: stdlib only; paths
 """
+import math
 import os
 import shutil
 import sys
@@ -41,9 +43,13 @@ BAD_ABOVE = 0.40          # a song whose best take skips more than this share ha
 SHORT_BELOW = 0.5         # a zero-skip winner with fewer than this share of the song's longest take is flagged
 
 
+LENGTH_WEIGHT = 0.05      # skip-rate points a take earns per doubling of its length (reference length: 32 bars)
+
+
 def rank_key(t):
     f, s, b = t
-    return (s / b if b else 1.0, -b, [-ord(c) for c in f])
+    score = s / b - LENGTH_WEIGHT * math.log2(b / 32) if b else 1.0
+    return (score, -b, [-ord(c) for c in f])
 
 
 def choose(transcripts_dir, log_rows):

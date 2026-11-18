@@ -148,7 +148,7 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
                 z.writestr('META-INF/container.xml', CONTAINER.format(n=out_stem))
                 z.write(xml_path, f"{out_stem}.musicxml")
             n_ok = sum(1 for x in insts if x['ok'])
-            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, octave {off}, {len(As)} take(s), {n_ext} chords lengthened")
+            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(As)} take(s), {n_ext} chords lengthened")
             stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
     rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:

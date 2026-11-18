@@ -146,13 +146,10 @@ def trans_cost(kp, k, first_in_measure):
     return 6.0 + (0.0 if first_in_measure[k] else 2.0)
 
 
-def emit_cost(top, q, off):
-    t = top - off
-    if t == q:
-        return 0.0
-    if (t - q) % 12 == 0:
-        return 1.5
-    return 4.0
+def emit_cost(top, q, off=0):
+    """Played top note vs benchmark note: the same pitch class in any octave is a match (the take stays in the octave
+    as played; off is a fixed shift, 0 in a run)."""
+    return 0.0 if (top - off - q) % 12 == 0 else 4.0
 
 
 EXTRA_COST = 3.0

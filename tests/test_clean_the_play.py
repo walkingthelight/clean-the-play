@@ -184,14 +184,14 @@ class Markers(unittest.TestCase):
 
 
 class Alignment(unittest.TestCase):
-    def test_octave_down_melody_with_a_restruck_note(self):
+    def test_melody_in_another_octave_matches_by_pitch_class(self):
         _, _, ms, flat, fim, _ = score()
         # melody A4 Bb4 D5 C5 played an octave down; the held D is struck again later
         notes = [(1.0, 1.4, 57, 60), (2.0, 2.4, 58, 60), (3.0, 3.4, 62, 60), (4.0, 4.4, 62, 60), (6.0, 6.4, 60, 60)]
         cl = align_lib.make_clusters(notes)
-        best = min(((align_lib.align(cl, flat, fim, off), off) for off in (-24, -12, 0, 12)), key=lambda r: r[0][0])
-        (cost, path), off = best
-        self.assertEqual(off, -12)
+        off = 0                                                               # matching is by pitch class, no octave shift
+        cost, path = align_lib.align(cl, flat, fim, off)
+        self.assertEqual(cost, align_lib.align(cl, flat, fim, -12)[0] + 0.0)   # a whole-octave shift changes nothing
         self.assertEqual(sum(1 for k, e in path if e == 1), 1)                # one D is an extra (either one: a tie)
         A = transcribe.analyse_take(cl, flat, off, cost, path, 0)
         self.assertEqual(sorted(A["kof"]), [0, 1, 2, 4])                      # the FIRST D strike is the melody note
@@ -280,7 +280,7 @@ class BestTranscripts(unittest.TestCase):
             make('a_transcribed.mxl', 3, 20)      # 15%
             make('b_transcribed.mxl', 1, 10)      # 10%
             make('c_transcribed.mxl', 3, 40)      # 7.5%: more skipped bars than b, but the lower share
-            make('f_transcribed.mxl', 0, 4)       # zero skipped but short: flagged
+            make('f_transcribed.mxl', 0, 16)      # zero skipped, under half the longest take: flagged (the length bonus still lets it win)
             make('d 261108.mxl', 0, 5)            # a different song, new-style file name
             rows = [dict(Output=f'{n}_transcribed.mxl', Benchmark='s_benchmark.mxl')
                     for n in 'abcf'] + [dict(Output='d 261108.mxl', Benchmark='z_benchmark.mxl')] + [dict(Output='e_transcribed.mxl', Benchmark='')]
