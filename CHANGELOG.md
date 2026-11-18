@@ -1,6 +1,11 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-18 (Clean the Play: match by pitch class; length-weighted best take)
+### Changed
+- `align_lib.emit_cost`, `transcribe.analyse_file`: a played top note matches a benchmark note when they share a pitch class, in any octave (C3 = C4); a different pitch class still costs 4. The per-file octave search (-24/-12/0/+12) is gone; takes stay in the octave as played, and `off` is always 0. Run output and report no longer print an octave shift (the report says notes are matched by pitch class). Before, an exact-octave match was preferred (octave-apart cost 1.5), which can shift some alignments.
+- `best_transcripts.py`: the best take is chosen by `skip rate - 0.05 * log2(bars / 32)` (lowest wins) instead of skip rate alone, so a long take loses to a short one only when it is really worse. `LENGTH_WEIGHT` sets the 0.05. Tests updated (the octave-down aligner test now checks pitch-class matching).
+
 ## 2026-11-11 (Clean the Play: rounded-down chords fixed in the run)
 ### Changed
 - `run.py` (`process_paths`, new `extend=True` argument): every transcription is passed through `extend_notes.process_score` before it is written, so P2 chords rounded down to the benchmark note are already lengthened in new outputs; the per-play line reports how many. `extend=False` reproduces the old output exactly (use it to compare against archived sets). Checked on Alone: the run's output equals the file corrected afterwards by `extend_notes.py`. `extend_notes.py` is still the tool for existing files and is idempotent.

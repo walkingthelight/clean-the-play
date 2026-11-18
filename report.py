@@ -57,7 +57,7 @@ def make_report(bench_name, measures, results):
         else:
             tk = " | ".join(f"take {i}: " + ", ".join(sp) for i, sp in enumerate([t for t in r['takes'] if t], 1))
             L.append(f"{len(insts)} bars out, **{n_ok} notated, {len(insts) - n_ok} skipped** "
-                     f"({quality(len(insts) - n_ok, len(insts))}). Octave offset {r['off']}. Takes found: {tk}.\n")
+                     f"({quality(len(insts) - n_ok, len(insts))}). Notes matched by pitch class, octave as played. Takes found: {tk}.\n")
             L.append("| Out | Score | Result | Melody notes found | Notes |")
             L.append("|---|---|---|---|---|")
             brk = set(r.get('breaks') or ())

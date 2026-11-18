@@ -61,18 +61,13 @@ def rnd_grid(x, g=GRID):
 
 # ----------------------------------------------------------------------------- core
 def analyse_file(midi_path, flat, fim):
-    """Split the file into takes at markers, choose one octave offset for the whole file,
-    and analyse each take against the benchmark. Returns (off, [take analyses], file log)."""
+    """Split the file into takes at markers and analyse each take against the benchmark. Notes match by pitch class
+    (the take may be in any octave) and stay in the octave as played, so off is always 0. Returns (0, [take analyses], file log)."""
     notes, _, _ = read_notes(midi_path)
     takes, flog = split_takes(notes)
     cls = [make_clusters(t) for t in takes]
-    best = None
-    for off in (-24, -12, 0, 12):
-        res = [align(cl, flat, fim, off) for cl in cls]
-        tot = sum(r[0] for r in res)
-        if best is None or tot < best[0]:
-            best = (tot, off, res)
-    _, off, res = best
+    off = 0
+    res = [align(cl, flat, fim, off) for cl in cls]
     As = [analyse_take(cl, flat, off, cost, path, ti) for ti, (cl, (cost, path)) in enumerate(zip(cls, res))]
     return off, As, flog
 
