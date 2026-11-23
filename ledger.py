@@ -5,7 +5,7 @@ a row has the same file name and the same content hash; a play whose name is in 
 changed is treated as new. Delete a row (by hand) to have that play run again.
 
 Pending plays are the files in the plays folder that are not in the log. Each is paired with a benchmark in
-the benchmarks folder by name: <song>_play[N].mid with <song>_benchmark.mxl (case ignored). A play that has been run is filed as
+the benchmarks folder by name: <song>_play[N].mid with <song>_benchmark.mscz or .mxl (case ignored; the .mscz is used when both exist). A play that has been run is filed as
 '<song name> <YYMMDD>.mid' (the play's creation date).
 
 Matches: a run may instead be driven by a matches file, {play file: benchmark file}, made before the run by a person (or by
@@ -95,6 +95,21 @@ def play_key(play_file):
     return song_key(m.group('song') if m else stem)
 
 
+BENCH_EXTS = ('.mscz', '.mxl')     # a benchmark is a MuseScore file or MusicXML; .mscz is the usual one
+
+
+def pick_benchmarks(files):
+    """Of benchmark files, keep one per name: when `x_benchmark.mscz` and `x_benchmark.mxl` both exist the .mscz wins (it is the
+    file edited in MuseScore; the .mxl beside it is an older export). Order is kept."""
+    best = {}
+    for f in files:
+        stem, ext = os.path.splitext(f)
+        k = stem.lower()
+        if k not in best or (ext.lower() == '.mscz' and best[k].lower().endswith('.mxl')):
+            best[k] = f
+    return [f for f in files if f in best.values()]
+
+
 def _listed(folder, exts):
     return sorted(f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f)) and not f.startswith('.')
                   and f.lower().endswith(exts)) if os.path.isdir(folder) else []
@@ -111,7 +126,7 @@ def read_matches(path, plays_dir, benchmarks_dir):
     if not isinstance(data, dict):
         raise SystemExit(f"matches file {path}: expected {{play file: benchmark file}}")
     plays = set(_listed(plays_dir, ('.mid', '.midi')))
-    benches = set(_listed(benchmarks_dir, ('.mxl',)))
+    benches = set(_listed(benchmarks_dir, BENCH_EXTS))      # a matches entry may name either file
     problems, todo = [], {}
     for play, bench in data.items():
         if play not in plays:
@@ -128,7 +143,7 @@ def read_matches(path, plays_dir, benchmarks_dir):
 def suggest(plays_dir, benchmarks_dir):
     """For each play in plays_dir: (play, best benchmark or None, score 0-1, why). A score of 1.0 means the song names are
     identical once normalised; 0.9 means one is the other plus whole words; below that is a spelling-level guess only."""
-    benches = _listed(benchmarks_dir, ('.mxl',))
+    benches = pick_benchmarks(_listed(benchmarks_dir, BENCH_EXTS))
     out = []
     for play in _listed(plays_dir, ('.mid', '.midi')):
         pk = play_key(play)
@@ -199,11 +214,13 @@ def find_pending(plays_dir, benchmarks_dir, rows):
     dup = []
     for f in sorted(os.listdir(benchmarks_dir)) if os.path.isdir(benchmarks_dir) else []:
         stem, ext = os.path.splitext(f)
-        if ext.lower() == '.mxl' and not f.startswith('.') and stem.lower().endswith('_benchmark'):
+        if ext.lower() in BENCH_EXTS and not f.startswith('.') and stem.lower().endswith('_benchmark'):
             key = stem[:-len('_benchmark')].lower()
             if key in benches:
                 dup.append(f)
-            benches.setdefault(key, f)
+                if ext.lower() != '.mscz':      # both .mscz and .mxl exist: the .mscz is used
+                    continue
+            benches[key] = f
     todo, waiting, misnamed, changed = {}, [], [], []
     plays = [f for f in sorted(os.listdir(plays_dir)) if os.path.isfile(os.path.join(plays_dir, f))
              and not f.startswith('.') and f.lower().endswith(('.mid', '.midi'))] if os.path.isdir(plays_dir) else []
@@ -220,7 +237,7 @@ def find_pending(plays_dir, benchmarks_dir, rows):
         song = m.group('song')
         b = benches.get(song.lower())
         if b is None:
-            waiting.append((f, f"{song}_benchmark.mxl"))
+            waiting.append((f, f"{song}_benchmark.mscz"))
         else:
             todo.setdefault(b, []).append(f)
     return todo, waiting, misnamed, changed

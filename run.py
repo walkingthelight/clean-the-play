@@ -13,7 +13,7 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
   ranks the benchmarks for each play (to help write the matches file) and changes nothing.
   Without --matches, every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name with
-  <song>_benchmark.mxl in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
+  <song>_benchmark.mscz (or .mxl) in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
   files/_transcripts). A transcribed play is renamed '<song name> <YYMMDD>.mid', the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
   files/_plays), and gets a row in the processing log (paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
@@ -21,15 +21,18 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
   stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. Reports are dated (<benchmark stem>_transcription_report_<date>.md)
   so a later run for the same benchmark does not overwrite an earlier one.
 
+A benchmark may be a MuseScore file (.mscz, the usual case) or MusicXML (.mxl). An .mscz is converted to .mxl with MuseScore 4 (bench_convert.py,
+once per version of the file, cached in paths.CLEAN_THE_PLAY_CACHE); the .mscz is only read. When x_benchmark.mscz and x_benchmark.mxl both exist, the .mscz is used.
+
 Every transcription is finished by extend_notes (a chord rounded down to the benchmark note, with a long enough rest after it, is
 lengthened to match; see that script for what is left alone); the run prints how many chords it lengthened.
 
-Single set: FOLDER's top level holds exactly one benchmark .mxl and any number of .mid/.midi takes. Subfolders
+Single set: FOLDER's top level holds exactly one benchmark (.mscz or .mxl) and any number of .mid/.midi takes. Subfolders
 are archives of finished work and are never read. Writes, into FOLDER:
   <midi stem>_transcribed.mxl           one per MIDI file
   <benchmark stem>_transcription_report.md      (in FOLDER/_reports when that folder exists)
 
-Batch: FOLDER holds several sets named <song>_benchmark.mxl with <song>_play.mid (or <song>_play2.mid, ...).
+Batch: FOLDER holds several sets named <song>_benchmark.mscz (or .mxl) with <song>_play.mid (or <song>_play2.mid, ...).
 Every file must pair up; if anything is unmatched the run stops before processing anything. Each song is run
 on its own; the transcriptions go to OUT, the reports to DIR, nothing is written into FOLDER.
 
@@ -50,6 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths  # noqa: E402
 from align_lib import parse_score  # noqa: E402
+import bench_convert  # noqa: E402
 from transcribe import analyse_file, build_instances, build_score, write_xml  # noqa: E402
 from extend_notes import process_score as extend_chords  # noqa: E402
 from report import make_report, quality, take_spans  # noqa: E402
@@ -62,10 +66,10 @@ CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>
 
 def discover(folder):
     files = [f for f in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, f)) and not f.startswith('.')]
-    mxls = [f for f in files if f.lower().endswith('.mxl') and not f.endswith('_transcribed.mxl')]
+    mxls = ledger.pick_benchmarks([f for f in files if f.lower().endswith(ledger.BENCH_EXTS) and not f.endswith('_transcribed.mxl')])
     mids = [f for f in files if f.lower().endswith(('.mid', '.midi'))]
     if len(mxls) != 1:
-        sys.exit(f"Expected exactly one benchmark .mxl in {folder}, found {len(mxls)}: {mxls}")
+        sys.exit(f"Expected exactly one benchmark (.mscz or .mxl) in {folder}, found {len(mxls)}: {mxls}")
     if not mids:
         sys.exit(f"No .mid/.midi files in {folder}")
     return mxls[0], mids
@@ -84,13 +88,13 @@ def unpack_score(mxl_path, dest):
 def discover_batch(folder):
     """Pair <song>_benchmark.mxl with <song>_play[N].mid. Returns ([(bench, [mids])], problems)."""
     files = [f for f in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, f)) and not f.startswith('.')]
-    mxls = [f for f in files if f.lower().endswith('.mxl') and not f.endswith('_transcribed.mxl')]
+    mxls = ledger.pick_benchmarks([f for f in files if f.lower().endswith(ledger.BENCH_EXTS) and not f.endswith('_transcribed.mxl')])
     mids = [f for f in files if f.lower().endswith(('.mid', '.midi'))]
     problems, sets, used = [], [], set()
     for b in mxls:
         stem = os.path.splitext(b)[0]
         if not stem.endswith('_benchmark'):
-            problems.append(f"{b}: benchmark name must end in _benchmark.mxl")
+            problems.append(f"{b}: benchmark name must end in _benchmark.mscz (or .mxl)")
             continue
         prefix = stem[:-len('_benchmark')]
         pat = re.compile(re.escape(prefix) + ledger.PLAY_SUFFIX + '$', re.IGNORECASE)    # case-insensitive, as macOS filenames are
@@ -102,7 +106,7 @@ def discover_batch(folder):
         sets.append((b, mine))
     for m in mids:
         if m not in used:
-            problems.append(f"{m}: no matching benchmark (<song>_benchmark.mxl with the same <song>)")
+            problems.append(f"{m}: no matching benchmark (<song>_benchmark.mscz or .mxl with the same <song>)")
     return sets, problems
 
 
@@ -118,8 +122,9 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
     report_dir = report_dir or out_dir
     bstem = os.path.splitext(os.path.basename(bench_path))[0]
     results, stats = [], []
+    readable = bench_convert.resolve([bench_path])[bench_path]       # an .mscz is converted (or taken from the cache) first
     with tempfile.TemporaryDirectory() as tmp:
-        root, part, measures, flat, fim, info = parse_score(unpack_score(bench_path, tmp))
+        root, part, measures, flat, fim, info = parse_score(unpack_score(readable, tmp))
         title = root.find('work/work-title')
         title = title.text if title is not None else bstem
         for mp in play_paths:
@@ -206,6 +211,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(report_dir, exist_ok=True)
     os.makedirs(archive_dir, exist_ok=True)
+    bench_convert.resolve([os.path.join(benchmarks_dir, b) for b in todo], strict=False)    # all .mscz benchmarks in one MuseScore launch
     print(f"outputs to {out_dir}\nreports to {report_dir}\nplays filed to {archive_dir}")
     now = datetime.datetime.now()
     bad_runs = []
@@ -293,6 +299,7 @@ def main():
         sys.exit("Batch not run; fix these first:\n  " + "\n  ".join(problems or [f"no benchmarks found in {folder}"]))
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(report_dir, exist_ok=True)
+    bench_convert.resolve([os.path.join(folder, b) for b, _ in sets], strict=False)    # all .mscz benchmarks in one MuseScore launch
     print(f"batch: {len(sets)} song(s) from {folder}\n       outputs to {out_dir}\n       reports to {report_dir}")
     for n, (bench, mids) in enumerate(sets, 1):
         print(f"\n[{n}/{len(sets)}] {bench}")

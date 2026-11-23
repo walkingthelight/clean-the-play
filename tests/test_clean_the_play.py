@@ -110,6 +110,61 @@ class ScoreParsing(unittest.TestCase):
         self.assertTrue(any("orphan_play.mid" in p for p in problems))
         self.assertTrue(any("nostandard.mxl" in p and "_benchmark" in p for p in problems))
 
+    def test_mscz_benchmarks_are_listed_and_the_mscz_wins_over_an_mxl(self):
+        import run
+        d = Path(tempfile.mkdtemp())
+        for f in ("a_benchmark.mscz", "a_benchmark.mxl", "b_benchmark.mxl", "a_play.mid", "b_play.mid"):
+            (d / f).write_text("x")
+        sets, problems = run.discover_batch(str(d))
+        self.assertEqual(sets, [("a_benchmark.mscz", ["a_play.mid"]), ("b_benchmark.mxl", ["b_play.mid"])])
+        self.assertEqual(problems, [])
+        plays, benches = d / "plays", d / "benches"
+        plays.mkdir()
+        benches.mkdir()
+        for f in ("a_benchmark.mscz", "a_benchmark.mxl", "c_benchmark.mxl"):
+            (benches / f).write_text("x")
+        (plays / "a_play.mid").write_text("m")
+        (plays / "c_play.mid").write_text("m")
+        (plays / "d_play.mid").write_text("m")
+        todo, waiting, _, _ = ledger.find_pending(str(plays), str(benches), [])
+        self.assertEqual(todo, {"a_benchmark.mscz": ["a_play.mid"], "c_benchmark.mxl": ["c_play.mid"]})
+        self.assertEqual(waiting, [("d_play.mid", "d_benchmark.mscz")])
+        self.assertEqual(ledger.suggest(str(plays), str(benches))[0][:2], ("a_play.mid", "a_benchmark.mscz"))
+
+    def test_bench_convert_caches_by_content_and_replaces_old_versions(self):
+        import bench_convert
+        d = Path(tempfile.mkdtemp())
+        src, cache = d / "s_benchmark.mscz", d / "cache"
+        src.write_bytes(b"v1")
+        calls = []
+
+        def fake(jobs):       # stands in for the MuseScore launch
+            calls.append(len(jobs))
+            for a, b in jobs:
+                Path(b).write_bytes(Path(a).read_bytes() + b"-mxl")
+        real = bench_convert._run_musescore
+        bench_convert._run_musescore = fake
+        try:
+            mx = d / "x.mxl"
+            mx.write_text("x")
+            r = bench_convert.resolve([str(src), str(mx)], str(cache))
+            self.assertEqual(r[str(mx)], str(mx))                                  # .mxl is used as it is
+            first = r[str(src)]
+            self.assertEqual(Path(first).read_bytes(), b"v1-mxl")
+            self.assertEqual(bench_convert.resolve([str(src)], str(cache))[str(src)], first)
+            self.assertEqual(calls, [1])                                           # second call: cache hit, no launch
+            src.write_bytes(b"v2")                                                 # benchmark edited in MuseScore
+            second = bench_convert.resolve([str(src)], str(cache))[str(src)]
+            self.assertNotEqual(first, second)
+            self.assertEqual(os.listdir(cache), [os.path.basename(second)])        # the old conversion is gone
+            bench_convert._run_musescore = lambda jobs: None                       # MuseScore makes nothing
+            src.write_bytes(b"v3")
+            with self.assertRaises(SystemExit):
+                bench_convert.resolve([str(src)], str(cache))
+            self.assertEqual(bench_convert.resolve([str(src)], str(cache), strict=False), {})
+        finally:
+            bench_convert._run_musescore = real
+
     def test_skip_rate_bands(self):
         import report
         self.assertEqual(report.quality(0, 50), "0% skipped: excellent")
@@ -144,7 +199,7 @@ class ScoreParsing(unittest.TestCase):
         ledger.append_rows(str(log), [])                                  # appending nothing keeps the file readable
         todo, waiting, misnamed, changed = ledger.find_pending(str(plays), str(benches), ledger.read_log(str(log)))
         self.assertEqual(todo, {"a_benchmark.mxl": ["a_play2.mid", "a_play3.mid"], "B-c_benchmark.mxl": ["b-C_play.mid"]})
-        self.assertEqual(waiting, [("d_play.mid", "d_benchmark.mxl")])
+        self.assertEqual(waiting, [("d_play.mid", "d_benchmark.mscz")])
         self.assertEqual(misnamed, ["odd name.mid"])
         self.assertEqual(changed, ["a_play3.mid"])
         self.assertTrue(ledger.is_processed(rows, "old-name.mid", "anything"))   # no hash: matched by name

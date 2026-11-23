@@ -14,13 +14,14 @@ score (the "benchmark"), so wrong notes, restarts and timing drift in the perfor
 | `extend_notes.py` | Lengthen chords that were rounded down to the benchmark note they sit under |
 | `ledger.py`, `report.py` | Processing log; per-run Markdown report |
 | `best_transcripts.py` | Move the best transcription of each song into `_best` |
+| `bench_convert.py` | Convert `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached); run.py calls it |
 | `mxl_to_mp3.py` | Export MusicXML to MP3 with MuseScore 4 (Muse Sounds Grand Piano) |
 
 `run.py` documents its modes in its docstring; start with `python3 run.py --pending --list`.
 
 ## Setup
 
-- `pip install -r requirements.txt` (needs `mido`); MuseScore 4 only for `mxl_to_mp3.py`
+- `pip install -r requirements.txt` (needs `mido`); MuseScore 4 for `.mscz` benchmarks (`bench_convert.py`) and `mxl_to_mp3.py`; benchmarks given as `.mxl` need no MuseScore
 - Data folders: edit `paths.py` or set `CTP_WORKING_FOLDER`. Data is never stored in this repo.
 
 ## Tests
