@@ -1,6 +1,13 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-23 (Clean the Play: .mscz benchmarks)
+### Added
+- `bench_convert.py`: benchmarks may be MuseScore files. `resolve()` maps each benchmark to a MusicXML the transcriber can read: an `.mxl` is used as it is; an `.mscz` is converted with MuseScore 4's command line (`-j`, one launch for all missing ones) into `paths.CLEAN_THE_PLAY_CACHE` (`working files/_benchmark_cache`, safe to delete) as `<stem>.<hash of the .mscz>.mxl`. Editing the benchmark in MuseScore changes the hash, so the next run converts again and removes the older copy. The `.mscz` is only read. A failed conversion refuses that song only (same as a refused benchmark); `bench_convert.py FILE.mscz` converts by hand.
+### Changed
+- `run.py` (single set, `--batch`, `--pending`, `--matches`, `--suggest`) and `ledger.py`: `<song>_benchmark.mscz` and `.mxl` are both benchmarks (`ledger.BENCH_EXTS`). When both exist for a song the `.mscz` is used (`ledger.pick_benchmarks`); a matches file may name either. Names, reports and the log carry the benchmark file's own name. `process_paths` and the `--pending` / `--batch` runs convert before parsing; the parser (`align_lib.parse_score`) is unchanged and sees the same MusicXML as before. The "waiting for a benchmark" hint now says `<song>_benchmark.mscz`.
+- Checked on abide-with-me: the converted `.mscz` parses identically (bars, notes, spelling, divisions, instrument) to the earlier `.mxl`, and a run against each gives the same notes; the only difference is a tempo marking the newer `.mscz` carries. Tests added (listing/preference rules; cache by content, replacement of old versions, failed conversion).
+
 ## 2026-11-18 (Clean the Play: match by pitch class; length-weighted best take)
 ### Changed
 - `align_lib.emit_cost`, `transcribe.analyse_file`: a played top note matches a benchmark note when they share a pitch class, in any octave (C3 = C4); a different pitch class still costs 4. The per-file octave search (-24/-12/0/+12) is gone; takes stay in the octave as played, and `off` is always 0. Run output and report no longer print an octave shift (the report says notes are matched by pitch class). Before, an exact-octave match was preferred (octave-apart cost 1.5), which can shift some alignments.
