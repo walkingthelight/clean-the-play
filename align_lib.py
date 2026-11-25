@@ -25,6 +25,47 @@ def felt_len(beats, beat_type):
     return unit
 
 
+def top_staff_only(root):
+    """A piano (or any multi-staff) benchmark: keep staff 1 (the treble) as the benchmark line and drop the rest, in place.
+    Removes notes, directions and harmony on other staves, the <backup>/<forward> cursor moves that stepped between staves, the
+    <staves> count, other clefs, and the <staff> tags, leaving an ordinary one-staff score for everything downstream (the
+    melody part of the output is a copy of these bars, so the lower staff does not appear there either).
+    Only the first part is looked at (parse_score reads only that). A score that is already one staff is untouched. Staff 1 must be a single voice: two voices on it are refused."""
+    changed = False
+    for part in root.findall('part')[:1]:      # parse_score reads the first part only
+        first = part.find('measure/attributes/staves')
+        if first is None or int(first.text) < 2:
+            continue
+        changed = True
+        for m in part.findall('measure'):
+            voices = set()
+            for el in list(m):
+                st = el.find('staff')
+                on_top = st is None or st.text.strip() == '1'
+                if el.tag in ('backup', 'forward'):
+                    m.remove(el)
+                elif el.tag in ('note', 'direction', 'harmony') and not on_top:
+                    m.remove(el)
+                elif el.tag == 'note':
+                    voices.add(el.findtext('voice') or '1')
+            if len(voices) > 1:
+                raise SystemExit(f"benchmark bar {m.get('number')}: staff 1 has more than one voice ({', '.join(sorted(voices))}); "
+                                 "the benchmark line must be one voice")
+            for at in m.findall('attributes'):
+                for tag in ('staves',):
+                    for e in at.findall(tag):
+                        at.remove(e)
+                for c in at.findall('clef'):
+                    if c.get('number') not in (None, '1'):
+                        at.remove(c)
+                    elif 'number' in c.attrib:
+                        del c.attrib['number']
+            for parent in list(m.iter()):
+                for e in parent.findall('staff'):
+                    parent.remove(e)
+    return changed
+
+
 def parse_score(xml_path):
     """Return (root, part, measures, flat, first_in_measure, info).
 
@@ -35,6 +76,7 @@ def parse_score(xml_path):
     Chord symbols (<harmony>) are ignored. Stacked notes (<chord/>) are refused: the benchmark is one line.
     """
     root = ET.parse(xml_path).getroot()
+    top_staff_only(root)
     part = root.find('part')
     measures = []
     last_attack = None
