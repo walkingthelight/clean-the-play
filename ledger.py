@@ -5,7 +5,8 @@ a row has the same file name and the same content hash; a play whose name is in 
 changed is treated as new. Delete a row (by hand) to have that play run again.
 
 Pending plays are the files in the plays folder that are not in the log. Each is paired with a benchmark in
-the benchmarks folder by name: <song>_play[N].mid with <song>_benchmark.mscz or .mxl (case ignored; the .mscz is used when both exist). A play that has been run is filed as
+the benchmarks folder by name: <song>[_play[N]].mid with <song>_benchmark.mscz or .mxl (loose_key: case, punctuation, spaces/_/- and a
+_play suffix are ignored, so 'Long,-long-time.mid' pairs with long_long_time_benchmark.mscz; the .mscz is used when both exist). A play that has been run is filed as
 '<song name> <YYMMDD>.mid' (the play's creation date).
 
 Matches: a run may instead be driven by a matches file, {play file: benchmark file}, made before the run by a person (or by
@@ -86,6 +87,17 @@ def song_key(file_name):
     stem = os.path.splitext(os.path.basename(file_name))[0].lower()
     stem = re.sub(r'[\s_]*\(?benchmark\)?$', '', stem)
     return re.sub(r'[\s_-]+', '-', stem).strip('-')
+
+
+def loose_key(name):
+    """Key for pairing a play with a benchmark: case, punctuation and spacing are ignored, and a trailing _play[N] (with an
+    optional date) or _benchmark / (benchmark) is dropped. 'Long,-long-time.mid' and 'long_long_time_benchmark.mscz' both give
+    'long-long-time'; 'I’ll-Make-love-to-you' gives 'ill-make-love-to-you'. Exact after that normalisation, never a guess."""
+    stem = os.path.splitext(os.path.basename(name))[0]
+    stem = re.sub(PLAY_SUFFIX + '$', '', stem, flags=re.IGNORECASE)
+    stem = re.sub(r'[\s_]*\(?benchmark\)?$', '', stem, flags=re.IGNORECASE)
+    stem = re.sub(r"[\u2018\u2019'`]", '', stem.lower())
+    return re.sub(r'[^0-9a-z]+', '-', stem).strip('-')
 
 
 def play_key(play_file):
@@ -207,7 +219,7 @@ def find_pending(plays_dir, benchmarks_dir, rows):
     """Returns (todo, waiting, misnamed, changed).
     todo      {benchmark file name: [play file names]}, plays not in the log that have a benchmark
     waiting   [(play, benchmark it would need)], plays not in the log with no benchmark yet
-    misnamed  [play], not in the log and not named <song>_play[N]
+    misnamed  [play], not in the log and with no usable name (nothing left once punctuation is dropped)
     changed   [play], a name that is in the log but whose content is different (these are in todo/waiting too)
     """
     benches = {}
@@ -215,7 +227,7 @@ def find_pending(plays_dir, benchmarks_dir, rows):
     for f in sorted(os.listdir(benchmarks_dir)) if os.path.isdir(benchmarks_dir) else []:
         stem, ext = os.path.splitext(f)
         if ext.lower() in BENCH_EXTS and not f.startswith('.') and stem.lower().endswith('_benchmark'):
-            key = stem[:-len('_benchmark')].lower()
+            key = loose_key(f)
             if key in benches:
                 dup.append(f)
                 if ext.lower() != '.mscz':      # both .mscz and .mxl exist: the .mscz is used
@@ -230,14 +242,13 @@ def find_pending(plays_dir, benchmarks_dir, rows):
             continue
         if any(r['Play'] == f for r in rows):
             changed.append(f)
-        m = PLAY_RE.match(os.path.splitext(f)[0])
-        if not m:
+        key = loose_key(f)
+        if not key:
             misnamed.append(f)
             continue
-        song = m.group('song')
-        b = benches.get(song.lower())
+        b = benches.get(key)
         if b is None:
-            waiting.append((f, f"{song}_benchmark.mscz"))
+            waiting.append((f, f"{key}_benchmark.mscz"))
         else:
             todo.setdefault(b, []).append(f)
     return todo, waiting, misnamed, changed

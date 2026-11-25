@@ -12,7 +12,8 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
   listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
   ranks the benchmarks for each play (to help write the matches file) and changes nothing.
-  Without --matches, every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name with
+  Without --matches, every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name (case, punctuation
+  and a trailing _play[N] ignored: 'Long,-long-time.mid' pairs with long_long_time_benchmark.mscz) with
   <song>_benchmark.mscz (or .mxl) in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
   files/_transcripts). A transcribed play is renamed '<song name> <YYMMDD>.mid', the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
@@ -194,6 +195,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     else:
         # every play waiting in plays_dir is a job; the log is a record, not the to-do list
         todo, waiting, misnamed, changed = ledger.find_pending(plays_dir, benchmarks_dir, [])
+        song_of = {os.path.join(plays_dir, p): ledger.song_key(b) for b, v in todo.items() for p in v}   # filed under the benchmark's song name
     n = sum(len(v) for v in todo.values())
     print(f"log: {log_path} ({len(rows)} play(s) recorded)")
     print(f"to process: {n} play(s) across {len(todo)} benchmark(s)" + (f" (matches: {matches_path})" if matches_path else ""))
@@ -205,7 +207,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     for play, need in waiting:
         print(f"  waiting for a benchmark: {play} (needs {need}{'' if matches_path else ' in ' + str(benchmarks_dir)})")
     for play in misnamed:
-        print(f"  not named <song>_play[N].mid, so not paired: {play}")
+        print(f"  no usable name, so not paired: {play}")
     if list_only or not todo:
         return
     os.makedirs(out_dir, exist_ok=True)

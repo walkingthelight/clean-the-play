@@ -199,10 +199,25 @@ class ScoreParsing(unittest.TestCase):
         ledger.append_rows(str(log), [])                                  # appending nothing keeps the file readable
         todo, waiting, misnamed, changed = ledger.find_pending(str(plays), str(benches), ledger.read_log(str(log)))
         self.assertEqual(todo, {"a_benchmark.mxl": ["a_play2.mid", "a_play3.mid"], "B-c_benchmark.mxl": ["b-C_play.mid"]})
-        self.assertEqual(waiting, [("d_play.mid", "d_benchmark.mscz")])
-        self.assertEqual(misnamed, ["odd name.mid"])
+        self.assertEqual(waiting, [("d_play.mid", "d-benchmark.mscz".replace("-benchmark", "_benchmark")), ("odd name.mid", "odd-name_benchmark.mscz")])
+        self.assertEqual(misnamed, [])
         self.assertEqual(changed, ["a_play3.mid"])
         self.assertTrue(ledger.is_processed(rows, "old-name.mid", "anything"))   # no hash: matched by name
+
+    def test_loose_pairing_ignores_play_suffix_case_and_punctuation(self):
+        d = Path(tempfile.mkdtemp())
+        plays, benches = d / "plays", d / "benchmarks"
+        plays.mkdir(); benches.mkdir()
+        for f in ("long_long_time_benchmark.mscz", "ill-make-love-to-you_benchmark.mxl", "careless-love_benchmark.mscz"):
+            (benches / f).write_text("x")
+        for i, f in enumerate(("Long,-long-time.mid", "I\u2019ll-Make-love-to-you.mid", "Careless-Love_play.mid", "careless-love.mid", "other.mid")):
+            (plays / f).write_text(str(i))
+        todo, waiting, misnamed, _ = ledger.find_pending(str(plays), str(benches), [])
+        self.assertEqual(todo, {"long_long_time_benchmark.mscz": ["Long,-long-time.mid"],
+                                "ill-make-love-to-you_benchmark.mxl": ["I\u2019ll-Make-love-to-you.mid"],
+                                "careless-love_benchmark.mscz": ["Careless-Love_play.mid", "careless-love.mid"]})
+        self.assertEqual([w[0] for w in waiting], ["other.mid"])
+        self.assertEqual(misnamed, [])
 
     def test_dated_report_names_do_not_overwrite(self):
         import run
