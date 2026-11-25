@@ -24,6 +24,7 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
 
 A benchmark may be a MuseScore file (.mscz, the usual case) or MusicXML (.mxl). An .mscz is converted to .mxl with MuseScore 4 (bench_convert.py,
 once per version of the file, cached in paths.CLEAN_THE_PLAY_CACHE); the .mscz is only read. When x_benchmark.mscz and x_benchmark.mxl both exist, the .mscz is used.
+A piano benchmark (two staves) is read from its top staff only; the lower staff is ignored and does not appear in the output (align_lib.top_staff_only).
 
 Every transcription is finished by extend_notes (a chord rounded down to the benchmark note, with a long enough rest after it, is
 lengthened to match; see that script for what is left alone); the run prints how many chords it lengthened.

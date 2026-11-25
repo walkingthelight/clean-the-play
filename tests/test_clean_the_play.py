@@ -219,6 +219,33 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual([w[0] for w in waiting], ["other.mid"])
         self.assertEqual(misnamed, [])
 
+    def test_piano_benchmark_keeps_only_the_treble_staff(self):
+        import xml.etree.ElementTree as ET
+        from align_lib import parse_score, top_staff_only
+        def note(step, staff, voice, chord=False):
+            return (f"<note>{'<chord/>' if chord else ''}<pitch><step>{step}</step><octave>{4 if staff == 1 else 3}</octave></pitch>"
+                    f"<duration>4</duration><voice>{voice}</voice><staff>{staff}</staff></note>")
+        bar = lambda n, extra="": (f'<measure number="{n}">{extra}' + note("C", 1, 1) + note("E", 1, 1) + "<backup><duration>8</duration></backup>"
+                                   + note("C", 2, 5) + note("G", 2, 5, chord=True) + note("C", 2, 5) + note("G", 2, 5) + "</measure>")
+        head = ('<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time>'
+                '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>')
+        xml = f'<score-partwise><part-list/><part id="P1">{bar(1, head)}{bar(2)}</part></score-partwise>'
+        p = Path(tempfile.mkdtemp()) / "piano.xml"
+        p.write_text(xml)
+        _, part, measures, flat, _, _ = parse_score(str(p))
+        self.assertEqual([a['midi'] for a in flat], [60, 64, 60, 64])          # treble only, bass chords never seen
+        self.assertEqual([m['len'] for m in measures], [2.0, 2.0])
+        for tag in ('staff', 'staves', 'backup'):
+            self.assertEqual(list(part.iter(tag)), [])
+        self.assertEqual([c.findtext('sign') for c in part.iter('clef')], ['G'])
+        one = ET.fromstring('<score-partwise><part id="P1"><measure number="1"><note><pitch><step>C</step><octave>4</octave></pitch>'
+                            '<duration>4</duration></note></measure></part></score-partwise>')
+        self.assertFalse(top_staff_only(one))                                  # a one-staff score is left alone
+        two_voices = xml.replace("<voice>1</voice><staff>1</staff></note><note><pitch><step>E", "<voice>2</voice><staff>1</staff></note><note><pitch><step>E", 1)
+        p.write_text(two_voices)
+        with self.assertRaises(SystemExit):
+            parse_score(str(p))
+
     def test_dated_report_names_do_not_overwrite(self):
         import run
         d = tempfile.mkdtemp()
