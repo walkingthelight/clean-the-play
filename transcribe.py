@@ -415,6 +415,40 @@ def legal_split(d):
     return out
 
 
+def bench_pieces(elem, src_div):
+    """How the benchmark writes each note of one bar: {onset in sixteenths: (pitch class, [length of each tied piece in sixteenths])}.
+    A note held across an in-bar tie ('two tied eighths') has several pieces; a plain note has one. Only the part of the note
+    inside this bar is counted. Tuplets and anything not a whole number of sixteenths are left out (the caller falls back)."""
+    out = {}
+    pos = 0
+    chain = None
+    for n in elem.findall('note'):
+        if n.find('chord') is not None:
+            continue
+        dur = int(n.find('duration').text)
+        if n.find('rest') is None:
+            if (dur * 4) % src_div or n.find('time-modification') is not None:
+                chain = None
+            else:
+                d16 = dur * 4 // src_div
+                p = n.find('pitch')
+                pc = (12 * (int(p.findtext('octave')) + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[p.findtext('step')]
+                      + int(p.findtext('alter') or 0)) % 12
+                ties = {t.get('type') for t in n.findall('tie')}
+                if chain is not None and 'stop' in ties and chain[0] == pc:
+                    out[chain[2]][1].append(d16)
+                else:
+                    chain = (pc, None, pos * 4 // src_div) if (pos * 4) % src_div == 0 else None
+                    if chain:
+                        out[chain[2]] = (pc, [d16])
+                if chain and 'start' not in ties:
+                    chain = None
+        else:
+            chain = None
+        pos += dur
+    return out
+
+
 TYPE = {1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6: ('quarter', 1),
         8: ('half', 0), 12: ('half', 1), 16: ('whole', 0), 24: ('whole', 1), 32: ('breve', 0)}
 
@@ -526,7 +560,7 @@ def take_marker_bars(num, m, prev, div, spell):
     return tuple(out)
 
 
-def piano_measure(num, m, inst, label_note, spell, prev, first, div=4):
+def piano_measure(num, m, inst, label_note, spell, prev, first, div=4, src_div=None):
     """m: the benchmark measure this bar copies (its length and meter apply)."""
     me = ET.Element('measure')
     me.set('number', str(num))
@@ -554,6 +588,7 @@ def piano_measure(num, m, inst, label_note, spell, prev, first, div=4):
         return me
     pos = 0
     evs = inst['events']
+    bench = bench_pieces(m['elem'], src_div) if src_div else {}
     for i, e in enumerate(evs):
         s = max(pos, int(round(e['start'] * 4)))
         # round the end point, not the length, so rounding never makes a note overrun or leave a bar short
@@ -564,6 +599,11 @@ def piano_measure(num, m, inst, label_note, spell, prev, first, div=4):
             for v in legal_split(s - pos):
                 rest_el(me, v, div)
         parts = legal_split(d)
+        bp = bench.get(s)
+        # the same note as the benchmark's (same start, same pitch class on top, same length): notate it as the benchmark does,
+        # e.g. two tied eighths rather than one quarter
+        if bp and bp[0] == max(e['pitches']) % 12 and sum(bp[1]) == d and all(v in TYPE for v in bp[1]):
+            parts = bp[1]
         for i, v in enumerate(parts):
             note_el(me, e['pitches'], v, spell, tie_start=i < len(parts) - 1, tie_stop=i > 0, div=div)
         pos = s + d
@@ -676,7 +716,7 @@ def build_score(measures, insts, title, info, breaks=None):
             label = 'pickup' if n > 1 else None
         elif str(inst['score_m']) != str(n):
             label = f"= score m.{inst['score_m']}"
-        p2.append(piano_measure(n, m, inst, label, spell, prev, first, div=out_div))
+        p2.append(piano_measure(n, m, inst, label, spell, prev, first, div=out_div, src_div=src_div))
         prev = m
     return sc
 
