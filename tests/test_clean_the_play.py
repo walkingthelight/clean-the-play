@@ -246,6 +246,30 @@ class ScoreParsing(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parse_score(str(p))
 
+    def test_played_note_is_split_like_the_benchmark_when_it_matches(self):
+        import xml.etree.ElementTree as ET
+        from transcribe import bench_pieces, piano_measure
+        # 4/4, divisions 4: G quarter, F eighth, D as two tied eighths (beat 2.5), C eighth, rest
+        def nt(step, d, ty, tie=None):
+            return (f"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{d}</duration>"
+                    + (f'<tie type="{tie}"/>' if tie else '') + f"<type>{ty}</type></note>")
+        el = ET.fromstring("<measure number='2'>" + nt("G", 4, "quarter") + nt("F", 2, "eighth") + nt("D", 2, "eighth", "start")
+                           + nt("D", 2, "eighth", "stop") + nt("C", 2, "eighth") + "<note><rest/><duration>4</duration></note></measure>")
+        self.assertEqual(bench_pieces(el, 4), {0: (7, [4]), 4: (5, [2]), 6: (2, [2, 2]), 10: (0, [2])})
+        m = dict(elem=el, len=4.0, implicit=False, beats=4, beat_type=4, fifths=0, felt=1)
+        ev = lambda start, dur, p: dict(start=start, dur=dur, pitches=[p])
+        # the played D (62) held a quarter from beat 2.5 = the benchmark's two tied eighths: written the benchmark's way
+        inst = dict(ok=True, reasons=[], flags=[], events=[ev(0, 1, 67), ev(1, .5, 65), ev(1.5, 1, 62), ev(2.5, .5, 60)])
+        me = piano_measure(2, m, inst, None, {i: ("C", 0) for i in range(12)} | {2: ("D", 0), 5: ("F", 0), 7: ("G", 0)}, None, True, div=4, src_div=4)
+        d_notes = [n for n in me.findall('note') if n.findtext('pitch/step') == 'D']
+        self.assertEqual([n.findtext('duration') for n in d_notes], ['2', '2'])
+        self.assertEqual([[t.get('type') for t in n.findall('tie')] for n in d_notes], [['start'], ['stop']])
+        # a different length (a held half beat longer) is not the benchmark's note: the ordinary split is used
+        inst['events'][2] = ev(1.5, 1.5, 62)
+        inst['events'][3] = ev(3.0, .5, 60)
+        me = piano_measure(2, m, inst, None, {i: ("C", 0) for i in range(12)} | {2: ("D", 0), 5: ("F", 0), 7: ("G", 0)}, None, True, div=4, src_div=4)
+        self.assertEqual([n.findtext('duration') for n in me.findall('note') if n.findtext('pitch/step') == 'D'], ['6'])
+
     def test_dated_report_names_do_not_overwrite(self):
         import run
         d = tempfile.mkdtemp()
