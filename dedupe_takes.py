@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Deduplicate the takes of a stacked transcription into a Common staff and a Unique staff.
+
+Usage: python3 dedupe_takes.py STACK.mxl|STACK.mscz [--out DIR]      (default: next to the input, "<stem> dedup.mxl")
+
+Input: a stacked file (see README, "Output layout"): the benchmark as the first part, then every other part (or every staff of a
+multi-staff part) is one take, bar for bar under the benchmark. A hand-corrected .mscz is fine (converted with MuseScore 4).
+
+Output: three kinds of part, all bar for bar with the benchmark.
+  * Common: every note that enough takes agree on, written once. A note is (onset, pitch). In a bar played by n takes (a take
+    played a bar when any note sounds in it; rests and SKIPPED bars do not vote) a note is agreed when MORE THAN HALF of those n
+    takes have it and at least 3 do. Its length is the median of the takes' lengths.
+  * Unique: everything else, in its own onset and length: notes that fewer takes have, notes at an onset no one else used (a
+    misaligned take), and notes the takes agree on but that are WRONG against the benchmark. The unique staff has as many voices
+    as it needs; MuseScore allows four per staff, so a fifth voice opens another staff (Unique 2, ...) even for a few bars.
+    A label over each unique chord names the takes that played it (T2,T5; S1 for a Scrap staff).
+  * The benchmark rule is hard: where the benchmark has a melody note, the top agreed note at that onset must have its pitch class,
+    or it is moved to the Unique staff (labelled "agreed, not the score") even if every take played it.
+
+Takes are never compared with the benchmark in any other way; Scrap staves count as takes; a file made by the old linear layout
+(take marker bars) is refused.
+
+Project: Clean the Play (melody-anchored MIDI transcription)
+Status: active
+Needs: stdlib only; MuseScore 4 for .mscz input (bench_convert)
+"""
+import copy
+import math
+import os
+import re
+import statistics
+import sys
+import tempfile
+import zipfile
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from align_lib import parse_score, BASE  # noqa: E402
+from transcribe import (attributes_el, legal_split, make_spell, note_el, rest_el, words_dir)  # noqa: E402
+
+MIN_VOTES = 3             # an agreed note needs at least this many takes...
+VOICES_PER_STAFF = 4      # ...and MuseScore's limit per staff
+CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
+             '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'
+             '  </rootfiles>\n</container>\n')
+
+
+# ----------------------------------------------------------------------------- reading the takes
+def read_takes(root, measures):
+    """[(label, name, [event])] for every take: each part after the first, split by <staff> when a part has several.
+    event = dict(on, dur, pitch) in sixteenths from the start of the piece, ties merged."""
+    takes = []
+    names = {sp.get('id'): (sp.findtext('part-name') or sp.get('id')) for sp in root.findall('part-list/score-part')}
+    k = 0
+    for part in root.findall('part')[1:]:
+        raw = {}                      # staff number -> [(on, dur, pitch, tie_start, tie_stop)]
+        div = None
+        for mi, m in enumerate(part.findall('measure')[:len(measures)]):
+            start = measures[mi]['start']
+            cur = 0
+            last_on = 0
+            for el in m:
+                if el.tag == 'attributes' and el.findtext('divisions'):
+                    div = int(el.findtext('divisions'))
+                elif el.tag == 'backup':
+                    cur -= int(el.findtext('duration'))
+                elif el.tag == 'forward':
+                    cur += int(el.findtext('duration'))
+                elif el.tag == 'note':
+                    d = int(el.findtext('duration') or 0)
+                    chord = el.find('chord') is not None
+                    on = last_on if chord else cur
+                    if not chord:
+                        last_on = cur
+                        cur += d
+                    if el.find('rest') is not None or el.find('pitch') is None:
+                        continue
+                    p = el.find('pitch')
+                    midi = (12 * (int(p.findtext('octave')) + 1) + BASE[p.findtext('step')] + int(p.findtext('alter') or 0))
+                    ties = {t.get('type') for t in el.findall('tie')}
+                    st = int(el.findtext('staff') or 1)
+                    raw.setdefault(st, []).append((round((start + on / div) * 4), max(1, round(d * 4 / div)), midi,
+                                                   'start' in ties, 'stop' in ties))
+        for st in sorted(raw):
+            k += 1
+            nm = names.get(part.get('id'), f"take {k}") + (f" staff {st}" if len(raw) > 1 else '')
+            m_ = re.match(r'\s*(take|scrap)\s*(\d+)', nm, re.I)
+            label = (m_.group(1)[0].upper() + m_.group(2)) if m_ else f"T{k}"
+            takes.append((label, nm, merge_ties(raw[st])))
+    return takes
+
+
+def merge_ties(raw):
+    events, open_ = [], {}
+    for on, d, pitch, ts, tp in sorted(raw):
+        ev = open_.get(pitch)
+        if tp and ev is not None and ev['on'] + ev['dur'] == on:
+            ev['dur'] += d
+        else:
+            ev = dict(on=on, dur=d, pitch=pitch)
+            events.append(ev)
+        if ts:
+            open_[pitch] = ev
+        else:
+            open_.pop(pitch, None)
+    return events
+
+
+# ----------------------------------------------------------------------------- voting
+def bar_of(bar_starts, bar_lens, t):
+    for i in range(len(bar_starts) - 1, -1, -1):
+        if t >= bar_starts[i]:
+            return i
+    return 0
+
+
+def played_bars(events, bar_starts, bar_lens):
+    """The bars in which any note of this take sounds."""
+    out = set()
+    for e in events:
+        for i, (s, n) in enumerate(zip(bar_starts, bar_lens)):
+            if e['on'] < s + n and e['on'] + e['dur'] > s:
+                out.add(i)
+    return out
+
+
+def needed(n_played):
+    """Votes an agreed note needs in a bar played by n_played takes: more than half of them, and at least MIN_VOTES."""
+    return max(MIN_VOTES, n_played // 2 + 1)
+
+
+def vote(takes, bar_starts, bar_lens, bench_attacks):
+    """takes: [(label, name, events)]; bench_attacks: {onset in sixteenths: pitch class} of the benchmark's melody notes.
+    Returns (common, unique, stats). common: [dict(on, dur, pitches)]; unique: [dict(on, dur, pitch, takes)] with
+    notscore=True on a note the takes agreed on but the benchmark does not have."""
+    played = [played_bars(ev, bar_starts, bar_lens) for _, _, ev in takes]
+    n_played = [sum(1 for p in played if i in p) for i in range(len(bar_starts))]
+    by_note = {}                                   # (on, pitch) -> [(take index, event)]
+    for ti, (_, _, ev) in enumerate(takes):
+        for e in ev:
+            by_note.setdefault((e['on'], e['pitch']), []).append((ti, e))
+    agreed, rest = {}, []
+    for (on, pitch), voters in by_note.items():
+        b = bar_of(bar_starts, bar_lens, on)
+        if len(voters) >= needed(n_played[b]):
+            agreed.setdefault(on, {})[pitch] = voters
+        else:
+            rest.append((on, pitch, voters, False))
+    stats = dict(moved_not_score=0, bars_few_takes=sum(1 for n in n_played if 0 < n < MIN_VOTES))
+    for on in sorted(agreed):
+        # the hard rule: at a benchmark melody note the top agreed note must be that pitch class
+        if on in bench_attacks and agreed[on]:
+            top = max(agreed[on])
+            if top % 12 != bench_attacks[on]:
+                rest.append((on, top, agreed[on].pop(top), True))
+                stats['moved_not_score'] += 1
+    common = []
+    ons = sorted(o for o in agreed if agreed[o])
+    for i, on in enumerate(ons):
+        durs = [e['dur'] for voters in agreed[on].values() for _, e in voters]
+        d = max(1, round(statistics.median(durs)))
+        if i + 1 < len(ons):
+            d = min(d, ons[i + 1] - on)
+        common.append(dict(on=on, dur=d, pitches=sorted(agreed[on])))
+    unique = {}
+    for on, pitch, voters, notscore in rest:
+        for ti, e in voters:
+            u = unique.setdefault((on, e['dur'], pitch), dict(on=on, dur=e['dur'], pitch=pitch, takes=set(), notscore=False))
+            u['takes'].add(takes[ti][0])
+            u['notscore'] = u['notscore'] or notscore
+    return common, sorted(unique.values(), key=lambda u: (u['on'], u['dur'], u['pitch'])), stats
+
+
+def unique_lanes(unique):
+    """Chords (same onset and length) laid into lanes so that none overlaps in its lane; lane k is staff k // 4, voice k % 4 + 1.
+    Returns [lane] with lane = [chord dict(on, dur, pitches, label)]."""
+    chords = {}
+    for u in unique:
+        c = chords.setdefault((u['on'], u['dur']), dict(on=u['on'], dur=u['dur'], pitches=[], takes=set(), notscore=False))
+        c['pitches'].append(u['pitch'])
+        c['takes'] |= u['takes']
+        c['notscore'] = c['notscore'] or u['notscore']
+    lanes, ends = [], []
+    for key in sorted(chords):
+        c = chords[key]
+        c['pitches'].sort()
+        tk = ",".join(sorted(c['takes'], key=lambda s: (s[0], int(s[1:]) if s[1:].isdigit() else 0)))
+        c['label'] = ("agreed, not the score: " if c['notscore'] else "") + tk
+        for k, end in enumerate(ends):
+            if end <= c['on']:
+                lanes[k].append(c)
+                ends[k] = c['on'] + c['dur']
+                break
+        else:
+            lanes.append([c])
+            ends.append(c['on'] + c['dur'])
+    return lanes
+
+
+# ----------------------------------------------------------------------------- writing
+def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
+    """One <part>: chord_voices = [voice 1 chords, voice 2 chords, ...], each chord dict(on, dur, pitches, label?)."""
+    part = ET.Element('part')
+    part.set('id', pid)
+    prev = None
+    last = len(measures) - 1
+    for i, m in enumerate(measures):
+        s, n = bar_starts[i], bar_lens[i]
+        me = ET.SubElement(part, 'measure')
+        me.set('number', str(i + 1))
+        if m['implicit']:
+            me.set('implicit', 'yes')
+        at = attributes_el(m, prev, i == 0, clef_octave=-1, div=4)
+        if at is not None:
+            me.append(at)
+        wrote = 0
+        for v, chords in enumerate(chord_voices, 1):
+            pieces = [(max(c['on'], s), min(c['on'] + c['dur'], s + n), c) for c in chords
+                      if c['on'] < s + n and c['on'] + c['dur'] > s]
+            if not pieces and not (v == 1):
+                continue
+            if wrote:
+                bk = ET.SubElement(me, 'backup')
+                ET.SubElement(bk, 'duration').text = str(n)
+            wrote += 1
+            before = len(me)
+            if not pieces:
+                nt = ET.SubElement(me, 'note')
+                ET.SubElement(nt, 'rest').set('measure', 'yes')
+                ET.SubElement(nt, 'duration').text = str(n)
+                ET.SubElement(nt, 'voice').text = '1'
+                continue
+            pos = s
+            hidden = []
+
+            def gap(upto):
+                nonlocal pos
+                if upto > pos:
+                    for d in legal_split(upto - pos):
+                        k = len(me)
+                        rest_el(me, d, 4)
+                        hidden.append(me[k])
+                pos = max(pos, upto)
+            for a, b, c in pieces:
+                gap(a)
+                if c.get('label') and c['on'] >= s:
+                    words_dir(me, c['label'], placement='above')
+                parts_ = legal_split(b - a)
+                for j, d in enumerate(parts_):
+                    note_el(me, c['pitches'], d, spell,
+                            tie_start=j < len(parts_) - 1 or c['on'] + c['dur'] > s + n,
+                            tie_stop=j > 0 or c['on'] < s, div=4)
+                pos = b
+            gap(s + n)
+            for nt in list(me)[before:]:
+                if nt.tag == 'note':
+                    nt.find('voice').text = str(v)
+                    if v > 1 and nt.find('rest') is not None:
+                        nt.set('print-object', 'no')
+        if i == last:
+            bl = ET.SubElement(me, 'barline')
+            bl.set('location', 'right')
+            ET.SubElement(bl, 'bar-style').text = 'light-heavy'
+        prev = m
+    return part
+
+
+def build(root, bench_part, measures, flat, info, takes, title):
+    bar_starts = [round(m['start'] * 4) for m in measures]
+    bar_lens = [round(m['len'] * 4) for m in measures]
+    bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
+    common, unique, stats = vote(takes, bar_starts, bar_lens, bench_attacks)
+    lanes = unique_lanes(unique)
+    n_staves = max(1, math.ceil(len(lanes) / VOICES_PER_STAFF))
+    spell = make_spell(info)
+    sc = ET.Element('score-partwise')
+    sc.set('version', '4.0')
+    ET.SubElement(ET.SubElement(sc, 'work'), 'work-title').text = title
+    enc = ET.SubElement(ET.SubElement(sc, 'identification'), 'encoding')
+    ET.SubElement(enc, 'software').text = 'Claude (take deduplication)'
+    pl = ET.SubElement(sc, 'part-list')
+    first_sp = root.find('part-list/score-part')
+    if first_sp is not None:
+        sp = copy.deepcopy(first_sp)
+        sp.set('id', 'P1')
+        pl.append(sp)
+    names = ['Common'] + ['Unique' if n_staves == 1 else f"Unique {k + 1}" for k in range(n_staves)]
+    for k, nm in enumerate(names, 2):
+        sp = ET.SubElement(pl, 'score-part')
+        sp.set('id', f"P{k}")
+        ET.SubElement(sp, 'part-name').text = nm
+        mi = ET.SubElement(sp, 'midi-instrument')
+        mi.set('id', f"P{k}-I1")
+        ET.SubElement(mi, 'midi-channel').text = '2'
+        ET.SubElement(mi, 'midi-program').text = '1'
+    bp = copy.deepcopy(bench_part)
+    bp.set('id', 'P1')
+    sc.append(bp)
+    sc.append(staff_part('P2', [common], measures, bar_starts, bar_lens, spell))
+    for k in range(n_staves):
+        vs = [[dict(c, pitches=c['pitches']) for c in lane] for lane in lanes[k * VOICES_PER_STAFF:(k + 1) * VOICES_PER_STAFF]] or [[]]
+        sc.append(staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell))
+    stats.update(takes=len(takes), common_chords=len(common), unique_notes=len(unique), unique_staves=n_staves,
+                 voices=len(lanes))
+    return sc, stats
+
+
+def write_mxl(sc, path):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    ET.indent(sc, space='  ')
+    body = ET.tostring(sc, encoding='unicode')
+    hdr = ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+           '"http://www.musicxml.org/dtds/partwise.dtd">\n')
+    with tempfile.TemporaryDirectory() as tmp:
+        x = os.path.join(tmp, f"{stem}.musicxml")
+        with open(x, 'w', encoding='utf-8') as f:
+            f.write(hdr + body + '\n')
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('META-INF/container.xml', CONTAINER.format(n=stem))
+            z.write(x, f"{stem}.musicxml")
+
+
+def dedupe(src, out_dir=None):
+    """Read a stacked file, write "<stem> dedup.mxl" (next to it, or in out_dir). Returns (output path, stats)."""
+    import bench_convert
+    readable = bench_convert.resolve([src])[src]
+    with tempfile.TemporaryDirectory() as tmp:
+        with zipfile.ZipFile(readable) as z:
+            rf = ET.fromstring(z.read('META-INF/container.xml')).find('.//rootfile').get('full-path')
+            xml_path = os.path.join(tmp, 'score.xml')
+            with open(xml_path, 'wb') as f:
+                f.write(z.read(rf))
+        if b'take marker' in open(xml_path, 'rb').read():
+            raise SystemExit("this is the old linear layout (take marker bars); dedupe_takes needs the stacked layout")
+        root, part, measures, flat, fim, info = parse_score(xml_path)
+        takes = read_takes(root, measures)
+        if len(takes) < 1:
+            raise SystemExit("no takes found: the file needs the benchmark as the first part and at least one take after it")
+        stem = os.path.splitext(os.path.basename(src))[0]
+        title = root.findtext('work/work-title') or stem
+        sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)")
+    out = os.path.join(out_dir or os.path.dirname(os.path.abspath(src)), f"{stem} dedup.mxl")
+    write_mxl(sc, out)
+    return out, stats
+
+
+def main():
+    args = sys.argv[1:]
+    out_dir = None
+    if '--out' in args:
+        k = args.index('--out')
+        out_dir = args[k + 1] if k + 1 < len(args) else sys.exit("--out needs a folder")
+        del args[k:k + 2]
+    if len(args) != 1:
+        sys.exit(__doc__.split('\n\n')[0])
+    os.makedirs(out_dir, exist_ok=True) if out_dir else None
+    out, st = dedupe(os.path.abspath(args[0]), out_dir)
+    print(f"{out}\n  {st['takes']} takes; {st['common_chords']} common chords; {st['unique_notes']} unique notes on "
+          f"{st['unique_staves']} staff/staves ({st['voices']} voices); {st['moved_not_score']} agreed-but-not-the-score note(s) moved to unique; "
+          f"{st['bars_few_takes']} bar(s) played by fewer than {MIN_VOTES} takes (all unique)")
+
+
+if __name__ == '__main__':
+    main()

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import align_lib  # noqa: E402
 import ledger  # noqa: E402
+import dedupe_takes  # noqa: E402
 import markers  # noqa: E402
 import transcribe  # noqa: E402
 
@@ -524,3 +525,61 @@ class Stacking(unittest.TestCase):
                      '<note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration></note></measure></part></score-partwise>')
         *_, info = align_lib.parse_score(str(p))
         self.assertEqual(info["instrument"], ("Flute", 74))
+
+
+class Dedupe(unittest.TestCase):
+    STARTS, LENS = [0, 16], [16, 16]            # two 4/4 bars, in sixteenths
+
+    def _take(self, label, evs):
+        return (label, label, [dict(on=o, dur=d, pitch=p) for o, d, p in evs])
+
+    def test_needed_is_a_majority_with_a_floor_of_three(self):
+        self.assertEqual([dedupe_takes.needed(n) for n in (1, 2, 3, 4, 5, 7)], [3, 3, 3, 3, 3, 4])
+
+    def test_agreed_note_is_common_and_a_lone_note_is_unique_with_its_take(self):
+        melody = [(0, 8, 72)]
+        takes = [self._take(f"T{i}", melody) for i in (1, 2, 3)] + [self._take("T4", melody + [(8, 4, 55)])]
+        common, unique, st = dedupe_takes.vote(takes, self.STARTS, self.LENS, {0: 0})
+        self.assertEqual([(c['on'], c['pitches']) for c in common], [(0, [72])])
+        self.assertEqual([(u['on'], u['pitch'], u['takes']) for u in unique], [(8, 55, {'T4'})])
+
+    def test_misaligned_take_goes_to_unique_and_does_not_vote(self):
+        takes = [self._take(f"T{i}", [(0, 8, 72)]) for i in (1, 2, 3)] + [self._take("T4", [(2, 8, 72)])]
+        common, unique, _ = dedupe_takes.vote(takes, self.STARTS, self.LENS, {0: 0})
+        self.assertEqual([c['on'] for c in common], [0])
+        self.assertEqual([(u['on'], u['takes']) for u in unique], [(2, {'T4'})])
+
+    def test_agreed_wrong_note_is_moved_to_unique_by_the_hard_rule(self):
+        takes = [self._take(f"T{i}", [(0, 8, 74)]) for i in (1, 2, 3)]      # all play D; the benchmark has C
+        common, unique, st = dedupe_takes.vote(takes, self.STARTS, self.LENS, {0: 0})
+        self.assertEqual(common, [])
+        self.assertTrue(unique[0]['notscore'])
+        self.assertEqual(unique[0]['takes'], {'T1', 'T2', 'T3'})
+        self.assertEqual(st['moved_not_score'], 1)
+
+    def test_a_bar_two_takes_played_has_nothing_common_and_a_non_player_does_not_vote_against(self):
+        takes = [self._take("T1", [(0, 8, 72), (16, 8, 72)]), self._take("T2", [(0, 8, 72), (16, 8, 72)]),
+                 self._take("T3", [(0, 8, 72)]), self._take("T4", [(0, 8, 72)])]
+        common, unique, _ = dedupe_takes.vote(takes, self.STARTS, self.LENS, {})
+        self.assertEqual([c['on'] for c in common], [0])                    # bar 2 had only two players: all unique
+        self.assertEqual(sorted({u['on'] for u in unique}), [16])
+
+    def test_a_fifth_overlapping_voice_opens_a_second_unique_staff(self):
+        unique = [dict(on=0, dur=16 - i, pitch=60 + i, takes={'T1'}, notscore=False) for i in range(5)]
+        lanes = dedupe_takes.unique_lanes(unique)
+        self.assertEqual(len(lanes), 5)
+        self.assertEqual(-(-len(lanes) // dedupe_takes.VOICES_PER_STAFF), 2)
+
+    def test_every_voice_fills_its_bar(self):
+        _, _, measures, _, _, info = score()
+        starts = [round(m['start'] * 4) for m in measures]
+        lens = [round(m['len'] * 4) for m in measures]
+        v1 = [dict(on=starts[1] + 4, dur=lens[1], pitches=[60], label='T1')]       # crosses into the next bar
+        v2 = [dict(on=starts[1], dur=4, pitches=[64])]
+        part = dedupe_takes.staff_part('P9', [v1, v2], measures, starts, lens, transcribe.make_spell(info))
+        for m in part.findall('measure'):
+            tot = {}
+            for n in m.findall('note'):
+                if n.find('chord') is None:
+                    tot[n.findtext('voice')] = tot.get(n.findtext('voice'), 0) + int(n.findtext('duration'))
+            self.assertEqual(len(set(tot.values())), 1, tot)
