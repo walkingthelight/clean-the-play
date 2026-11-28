@@ -13,9 +13,10 @@ Output: three kinds of part, all bar for bar with the benchmark.
   * Unique: everything else, in its own onset and length: notes that fewer takes have, notes at an onset no one else used (a
     misaligned take), and notes the takes agree on but that are WRONG against the benchmark. The unique staff has as many voices
     as it needs; MuseScore allows four per staff, so a fifth voice opens another staff (Unique 2, ...) even for a few bars.
-    A label over each unique chord names the takes that played it (T2,T5; S1 for a Scrap staff).
+    A unique note that is exactly one vote short of being agreed is marked "opt." (its chord carries the mark; such notes sit in
+    a chord of their own so the mark is only on them). No other labels are written.
   * The benchmark rule is hard: where the benchmark has a melody note, the top agreed note at that onset must have its pitch class,
-    or it is moved to the Unique staff (labelled "agreed, not the score") even if every take played it.
+    or it is moved to the Unique staff even if every take played it.
 
 Takes are never compared with the benchmark in any other way; Scrap staves count as takes; a file made by the old linear layout
 (take marker bars) is refused.
@@ -133,7 +134,7 @@ def needed(n_played):
 def vote(takes, bar_starts, bar_lens, bench_attacks):
     """takes: [(label, name, events)]; bench_attacks: {onset in sixteenths: pitch class} of the benchmark's melody notes.
     Returns (common, unique, stats). common: [dict(on, dur, pitches)]; unique: [dict(on, dur, pitch, takes)] with
-    notscore=True on a note the takes agreed on but the benchmark does not have."""
+    notscore=True on a note the takes agreed on but the benchmark does not have; opt=True on a note one vote short of agreed."""
     played = [played_bars(ev, bar_starts, bar_lens) for _, _, ev in takes]
     n_played = [sum(1 for p in played if i in p) for i in range(len(bar_starts))]
     by_note = {}                                   # (on, pitch) -> [(take index, event)]
@@ -146,14 +147,14 @@ def vote(takes, bar_starts, bar_lens, bench_attacks):
         if len(voters) >= needed(n_played[b]):
             agreed.setdefault(on, {})[pitch] = voters
         else:
-            rest.append((on, pitch, voters, False))
+            rest.append((on, pitch, voters, False, len(voters) == needed(n_played[b]) - 1))
     stats = dict(moved_not_score=0, bars_few_takes=sum(1 for n in n_played if 0 < n < MIN_VOTES))
     for on in sorted(agreed):
         # the hard rule: at a benchmark melody note the top agreed note must be that pitch class
         if on in bench_attacks and agreed[on]:
             top = max(agreed[on])
             if top % 12 != bench_attacks[on]:
-                rest.append((on, top, agreed[on].pop(top), True))
+                rest.append((on, top, agreed[on].pop(top), True, False))
                 stats['moved_not_score'] += 1
     common = []
     ons = sorted(o for o in agreed if agreed[o])
@@ -164,20 +165,20 @@ def vote(takes, bar_starts, bar_lens, bench_attacks):
             d = min(d, ons[i + 1] - on)
         common.append(dict(on=on, dur=d, pitches=sorted(agreed[on])))
     unique = {}
-    for on, pitch, voters, notscore in rest:
+    for on, pitch, voters, notscore, opt in rest:
         for ti, e in voters:
-            u = unique.setdefault((on, e['dur'], pitch), dict(on=on, dur=e['dur'], pitch=pitch, takes=set(), notscore=False))
+            u = unique.setdefault((on, e['dur'], pitch), dict(on=on, dur=e['dur'], pitch=pitch, takes=set(), notscore=False, opt=opt))
             u['takes'].add(takes[ti][0])
             u['notscore'] = u['notscore'] or notscore
     return common, sorted(unique.values(), key=lambda u: (u['on'], u['dur'], u['pitch'])), stats
 
 
 def unique_lanes(unique):
-    """Chords (same onset and length) laid into lanes so that none overlaps in its lane; lane k is staff k // 4, voice k % 4 + 1.
+    """Chords (same onset, length and opt mark) laid into lanes so that none overlaps in its lane; lane k is staff k // 4, voice k % 4 + 1.
     Returns [lane] with lane = [chord dict(on, dur, pitches, label)]."""
     chords = {}
     for u in unique:
-        c = chords.setdefault((u['on'], u['dur']), dict(on=u['on'], dur=u['dur'], pitches=[], takes=set(), notscore=False))
+        c = chords.setdefault((u['on'], u['dur'], u['opt']), dict(on=u['on'], dur=u['dur'], pitches=[], takes=set(), notscore=False, opt=u['opt']))
         c['pitches'].append(u['pitch'])
         c['takes'] |= u['takes']
         c['notscore'] = c['notscore'] or u['notscore']
@@ -185,8 +186,7 @@ def unique_lanes(unique):
     for key in sorted(chords):
         c = chords[key]
         c['pitches'].sort()
-        tk = ",".join(sorted(c['takes'], key=lambda s: (s[0], int(s[1:]) if s[1:].isdigit() else 0)))
-        c['label'] = ("agreed, not the score: " if c['notscore'] else "") + tk
+        c['label'] = "opt." if c['opt'] else None
         for k, end in enumerate(ends):
             if end <= c['on']:
                 lanes[k].append(c)

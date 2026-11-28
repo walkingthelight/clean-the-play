@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-28 (Clean the Play: dedupe_takes labels)
+### Changed
+- `dedupe_takes.py`: the take labels over unique chords (T2,T5 / "agreed, not the score") are gone; they made the score ungainly. Instead a unique note exactly one vote short of being agreed is marked `opt.`; such notes sit in a chord of their own so the mark is only on them (this can add a voice: 261110 now 4 voices, 261113 3, 261116 4; none needed a second Unique staff). Test added.
+
 ## 2026-11-28 (Clean the Play: dedupe_takes)
 ### Added
 - `dedupe_takes.py STACK.mxl|.mscz [--out DIR]`: reads a stacked file (benchmark first, every other part or staff a take) and writes `<stem> dedup.mxl`: benchmark, `Common`, `Unique`. A note is (onset, pitch). In a bar played by n takes (rests and SKIPPED bars do not vote) a note is agreed when more than half of them have it and at least 3; its length is the median. Everything else goes to Unique at its own onset and length, so a misaligned take lands there too, in as many voices as needed (lanes by overlap); a fifth voice opens `Unique 2`, and so on. Each unique chord is labelled with its takes (T2,T5; S1 for Scrap). Hard rule: at a benchmark melody note the top agreed note must have the benchmark's pitch class, else it moves to Unique ("agreed, not the score"). Scrap staves count as takes. Tests added. Checked on Body and Soul 261116: 7 takes, 113 common chords, 212 unique notes in 4 voices on one staff; loads in MuseScore.
