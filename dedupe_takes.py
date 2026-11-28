@@ -322,9 +322,15 @@ def write_mxl(sc, path):
 
 
 def dedupe(src, out_dir=None):
-    """Read a stacked file, write "<stem> dedup.mxl" (next to it, or in out_dir). Returns (output path, stats)."""
+    """Read a stacked file (.mxl, or .mscz converted first), write "<stem> dedup.mxl" (next to it, or in out_dir).
+    Returns (output path, stats)."""
     import bench_convert
-    readable = bench_convert.resolve([src])[src]
+    return dedupe_mxl(bench_convert.resolve([src])[src], out_dir, name=os.path.splitext(os.path.basename(src))[0],
+                      default_dir=os.path.dirname(os.path.abspath(src)))
+
+
+def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None):
+    src = name or os.path.splitext(os.path.basename(readable))[0]
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(readable) as z:
             rf = ET.fromstring(z.read('META-INF/container.xml')).find('.//rootfile').get('full-path')
@@ -337,10 +343,10 @@ def dedupe(src, out_dir=None):
         takes = read_takes(root, measures)
         if len(takes) < 1:
             raise SystemExit("no takes found: the file needs the benchmark as the first part and at least one take after it")
-        stem = os.path.splitext(os.path.basename(src))[0]
+        stem = src
         title = root.findtext('work/work-title') or stem
         sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)")
-    out = os.path.join(out_dir or os.path.dirname(os.path.abspath(src)), f"{stem} dedup.mxl")
+    out = os.path.join(out_dir or default_dir or os.path.dirname(os.path.abspath(readable)), f"{stem} dedup.mxl")
     write_mxl(sc, out)
     return out, stats
 

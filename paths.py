@@ -15,6 +15,7 @@ CLEAN_THE_PLAY_PROJECT = WORKING_FOLDER / "projects in work" / "clean_the_play" 
 CLEAN_THE_PLAY = CLEAN_THE_PLAY_PROJECT / "working files"   # benchmark .mscz/.mxl + live .mid in; _transcribed.mxl + report out (subfolders are archives)
 CLEAN_THE_PLAY_BATCH = CLEAN_THE_PLAY / "_to_be_processed"      # --pending input: plays waiting to be run; (--batch input: <song>_benchmark.mxl + <song>_play[N].mid)
 CLEAN_THE_PLAY_TRANSCRIPTS = CLEAN_THE_PLAY / "_transcripts"    # --pending output: <play>_transcribed.mxl
+CLEAN_THE_PLAY_DEDUPES = CLEAN_THE_PLAY / "_dedupe_takes"            # --pending output: <name> dedup.mxl (Common + Unique staves; dedupe_takes.py)
 CLEAN_THE_PLAY_REPORTS = CLEAN_THE_PLAY / "_reports"            # transcription reports are saved here
 CLEAN_THE_PLAY_BENCHMARKS = CLEAN_THE_PLAY / "_benchmarks"      # --pending: benchmarks stay here, <song>_benchmark.mscz (or .mxl)
 CLEAN_THE_PLAY_CACHE = CLEAN_THE_PLAY / "_benchmark_cache"          # .mscz benchmarks converted to .mxl (bench_convert.py); safe to delete

@@ -27,6 +27,8 @@ A take that comes back to bars it already played (a restart with no marker) puts
 fewer than 6 bars is only logged. Three high notes (MIDI 96+) or more than 4 s of silence start a new take. **Benchmarks must be unrolled**:
 repeats, endings and D.C./D.S./Coda jumps are refused; unroll by hand in MuseScore.
 
+Every run also writes `<name> dedup.mxl` (Common + Unique staves, see `dedupe_takes.py`) to `_dedupe_takes`.
+
 ## Setup
 
 - `pip install -r requirements.txt` (needs `mido`); MuseScore 4 for `.mscz` benchmarks (`bench_convert.py`) and `mxl_to_mp3.py`; benchmarks given as `.mxl` need no MuseScore
