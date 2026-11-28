@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Export a folder of MusicXML (.mxl) files to MP3 with MuseScore 4, in two single-launch batches, with both parts played by
+"""
+NEEDS ADAPTATION (2026-11-28): Clean the Play now writes a STACK, not a linear take-after-take score: part P1 is the benchmark once, then
+one single-treble-staff part per take ("Take N") and "Scrap N" parts, all bar for bar with the benchmark; no take-marker bars. It sets the Grand Piano on two parts and plays all parts together; a stack would play every take at once. Decide whether to export one take at a time (mute the others) and set the sound on every part.
+Adapt this script before it is next used.
+Export a folder of MusicXML (.mxl) files to MP3 with MuseScore 4, in two single-launch batches, with both parts played by
 the Muse Sounds "Grand Piano".
 
 Inputs: *.mxl directly in SRC (not subfolders). Outputs: <name>.mp3 in OUT (default SRC/mp3_muse); existing MP3s are skipped

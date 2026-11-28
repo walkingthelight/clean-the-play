@@ -119,70 +119,71 @@ def process_score(root):
     parts = root.findall('part')
     changes, skipped = [], {'held_improv': 0, 'tuplet': 0, 'inner_match': 0, 'tied': 0, 'odd_bar': 0}
     if len(parts) < 2:
-        return changes, skipped
-    p1, p2 = parts[0], parts[1]
-    div1 = div2 = None
-    for idx, (m1, m2) in enumerate(zip(p1.findall('measure'), p2.findall('measure'))):
-        for m, which in ((m1, 1), (m2, 2)):
-            a = m.find('attributes')
-            if a is not None and a.find('divisions') is not None:
-                if which == 1:
-                    div1 = int(a.findtext('divisions'))
-                else:
-                    div2 = int(a.findtext('divisions'))
-        ev1, ev2 = measure_events(m1, div1), measure_events(m2, div2)
-        if ev1 is None or ev2 is None:
-            skipped['odd_bar'] += 1
-            continue
-        melody = {e['on']: e for e in ev1 if not e['rest']}
-        i = 0
-        while i < len(ev2):
-            e = ev2[i]
-            i += 1
-            if e['rest'] or e['on'] not in melody:
+        return changes, skipped      # P1 is the benchmark; every other part (one per take) is checked against it, bar for bar
+    p1 = parts[0]
+    for p2 in parts[1:]:
+        div1 = div2 = None
+        for idx, (m1, m2) in enumerate(zip(p1.findall('measure'), p2.findall('measure'))):
+            for m, which in ((m1, 1), (m2, 2)):
+                a = m.find('attributes')
+                if a is not None and a.find('divisions') is not None:
+                    if which == 1:
+                        div1 = int(a.findtext('divisions'))
+                    else:
+                        div2 = int(a.findtext('divisions'))
+            ev1, ev2 = measure_events(m1, div1), measure_events(m2, div2)
+            if ev1 is None or ev2 is None:
+                skipped['odd_bar'] += 1
                 continue
-            mel = melody[e['on']]
-            if e['d'] >= mel['d'] - EPS:
-                continue
-            nxt = ev2[i] if i < len(ev2) else None
-            if nxt is None or not nxt['rest']:
-                continue
-            run = []
-            j = i
-            while j < len(ev2) and ev2[j]['rest']:
-                run.append(ev2[j])
-                j += 1
-            rest_len = sum(r['d'] for r in run)
-            if (e['tup'] or mel['tup'] or any(r['tup'] for r in run)
-                    or not all(is_binary(x) for x in (e['d'], mel['d'], rest_len))):
-                skipped['tuplet'] += 1
-                continue
-            top, mtop = max(e['pitches']), mel['pitches'][0]
-            if top != mtop and top % 12 != mtop % 12:
-                if mtop in e['pitches']:
-                    skipped['inner_match'] += 1
-                continue
-            shortfall = mel['d'] - e['d']
-            if rest_len < shortfall - EPS:
-                skipped['held_improv'] += 1
-                continue
-            if e['tied']:
-                skipped['tied'] += 1
-                continue
-            src = mel['notes'][0]
-            type_, dots = src.findtext('type'), len(src.findall('dot'))
-            if type_ is None:
-                continue
-            for n in e['notes']:
-                set_len(n, int(round(mel['d'] * div2)), type_, dots)
-            first = list(m2).index(run[0]['notes'][0])
-            template = run[0]['notes'][0]
-            for r in run:
-                m2.remove(r['notes'][0])
-            for k, r in enumerate(make_rests(template, first, rest_len - shortfall, div2)):
-                m2.insert(first + k, r)
-            changes.append(dict(bar=idx + 1, on=e['on'], was=e['d'], now=mel['d'], rest_was=rest_len,
-                                rest_now=rest_len - shortfall))
+            melody = {e['on']: e for e in ev1 if not e['rest']}
+            i = 0
+            while i < len(ev2):
+                e = ev2[i]
+                i += 1
+                if e['rest'] or e['on'] not in melody:
+                    continue
+                mel = melody[e['on']]
+                if e['d'] >= mel['d'] - EPS:
+                    continue
+                nxt = ev2[i] if i < len(ev2) else None
+                if nxt is None or not nxt['rest']:
+                    continue
+                run = []
+                j = i
+                while j < len(ev2) and ev2[j]['rest']:
+                    run.append(ev2[j])
+                    j += 1
+                rest_len = sum(r['d'] for r in run)
+                if (e['tup'] or mel['tup'] or any(r['tup'] for r in run)
+                        or not all(is_binary(x) for x in (e['d'], mel['d'], rest_len))):
+                    skipped['tuplet'] += 1
+                    continue
+                top, mtop = max(e['pitches']), mel['pitches'][0]
+                if top != mtop and top % 12 != mtop % 12:
+                    if mtop in e['pitches']:
+                        skipped['inner_match'] += 1
+                    continue
+                shortfall = mel['d'] - e['d']
+                if rest_len < shortfall - EPS:
+                    skipped['held_improv'] += 1
+                    continue
+                if e['tied']:
+                    skipped['tied'] += 1
+                    continue
+                src = mel['notes'][0]
+                type_, dots = src.findtext('type'), len(src.findall('dot'))
+                if type_ is None:
+                    continue
+                for n in e['notes']:
+                    set_len(n, int(round(mel['d'] * div2)), type_, dots)
+                first = list(m2).index(run[0]['notes'][0])
+                template = run[0]['notes'][0]
+                for r in run:
+                    m2.remove(r['notes'][0])
+                for k, r in enumerate(make_rests(template, first, rest_len - shortfall, div2)):
+                    m2.insert(first + k, r)
+                changes.append(dict(part=p2.get('id'), bar=idx + 1, on=e['on'], was=e['d'], now=mel['d'], rest_was=rest_len,
+                                    rest_now=rest_len - shortfall))
     return changes, skipped
 
 

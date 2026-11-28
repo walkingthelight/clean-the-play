@@ -24,6 +24,7 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
 
 A benchmark may be a MuseScore file (.mscz, the usual case) or MusicXML (.mxl). An .mscz is converted to .mxl with MuseScore 4 (bench_convert.py,
 once per version of the file, cached in paths.CLEAN_THE_PLAY_CACHE); the .mscz is only read. When x_benchmark.mscz and x_benchmark.mxl both exist, the .mscz is used.
+The benchmark must already be unrolled: repeat signs, endings, D.C./D.S./Coda jumps are refused (align_lib.refuse_if_rolled); unroll by hand in MuseScore.
 A piano benchmark (two staves) is read from its top staff only; the lower staff is ignored and does not appear in the output (align_lib.top_staff_only).
 
 Every transcription is finished by extend_notes (a chord rounded down to the benchmark note, with a long enough rest after it, is
@@ -31,7 +32,8 @@ lengthened to match; see that script for what is left alone); the run prints how
 
 Single set: FOLDER's top level holds exactly one benchmark (.mscz or .mxl) and any number of .mid/.midi takes. Subfolders
 are archives of finished work and are never read. Writes, into FOLDER:
-  <midi stem>_transcribed.mxl           one per MIDI file
+  <midi stem>_transcribed.mxl           one per MIDI file: the benchmark, then one single-treble-staff part per take ("Take N") and
+                                        "Scrap" parts for restarts, all bar for bar under the benchmark (see transcribe.assign_staves)
   <benchmark stem>_transcription_report.md      (in FOLDER/_reports when that folder exists)
 
 Batch: FOLDER holds several sets named <song>_benchmark.mscz (or .mxl) with <song>_play.mid (or <song>_play2.mid, ...).
@@ -56,9 +58,9 @@ sys.path.insert(0, HERE)
 import paths  # noqa: E402
 from align_lib import parse_score  # noqa: E402
 import bench_convert  # noqa: E402
-from transcribe import analyse_file, build_instances, build_score, write_xml  # noqa: E402
+from transcribe import analyse_file, assign_staves, build_instances, build_stack_score, write_xml  # noqa: E402
 from extend_notes import process_score as extend_chords  # noqa: E402
-from report import make_report, quality, take_spans  # noqa: E402
+from report import make_report, quality  # noqa: E402
 import ledger  # noqa: E402
 
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
@@ -133,20 +135,20 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
             mf = os.path.basename(mp)
             stem = os.path.splitext((stems or {}).get(mp, mf))[0]
             off, As, flog = analyse_file(mp, flat, fim)
-            insts, log, takes, breaks = [], list(flog), [], []
-            for A in As:
+            log, per_take = list(flog), []
+            for ti, A in enumerate(As, 1):
                 ins, stray = build_instances(A, flat, measures)
-                if insts and ins:
-                    breaks.append(len(insts))          # a new take: two marker bars go in before it
-                insts.extend(ins)
+                per_take.append((ti, ins))
                 log.extend(A['log'] + stray)
-                takes.append(take_spans(A, flat))
-            results.append(dict(stem=stem, insts=insts, off=off, takes=takes, log=log, breaks=breaks))
+            staves, slog = assign_staves(per_take)        # one staff per take; restarts to Scrap staves; stretches under 6 bars dropped
+            log.extend(slog)
+            insts = [x for st in staves for x in st['bars'].values()]
+            results.append(dict(stem=stem, insts=insts, staves=staves, off=off, log=log))
             if not insts:
                 print(f"{stem}: nothing aligned; no output written")
                 stats.append(dict(play=mf, bars=0, skipped=0, output=""))
                 continue
-            sc = build_score(measures, insts, f"{title} - {stem} (live transcription)", info, breaks=breaks)
+            sc = build_stack_score(measures, staves, f"{title} - {stem} (live transcription)", info)
             n_ext = len(extend_chords(sc)[0]) if extend else 0
             out_stem = stem if stems else f"{stem}_transcribed"    # a run that renames its plays names its outputs the same way
             xml_path = os.path.join(tmp, f"{out_stem}.musicxml")
@@ -155,7 +157,7 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
                 z.writestr('META-INF/container.xml', CONTAINER.format(n=out_stem))
                 z.write(xml_path, f"{out_stem}.musicxml")
             n_ok = sum(1 for x in insts if x['ok'])
-            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(As)} take(s), {n_ext} chords lengthened")
+            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(staves)} staff/staves, {n_ext} chords lengthened")
             stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
     rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:

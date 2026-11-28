@@ -13,11 +13,18 @@ score (the "benchmark"), so wrong notes, restarts and timing drift in the perfor
 | `markers.py` | Take markers: three or more very high notes (MIDI 96+) close together mean "starting over" |
 | `extend_notes.py` | Lengthen chords that were rounded down to the benchmark note they sit under |
 | `ledger.py`, `report.py` | Processing log; per-run Markdown report |
-| `best_transcripts.py` | Move the best transcription of each song into `_best` |
+| `best_transcripts.py` | Move the best transcription of each song into `_best` (**needs adapting to the stacked layout**) |
 | `bench_convert.py` | Convert `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached); run.py calls it |
-| `mxl_to_mp3.py` | Export MusicXML to MP3 with MuseScore 4 (Muse Sounds Grand Piano) |
+| `mxl_to_mp3.py` | Export MusicXML to MP3 with MuseScore 4 (Muse Sounds Grand Piano) (**needs adapting to the stacked layout**) |
 
 `run.py` documents its modes in its docstring; start with `python3 run.py --pending --list`.
+
+## Output layout (stack)
+
+One `.mxl` per play: the benchmark once, then one single-treble-staff part per take (`Take N`), all bar for bar under the benchmark.
+A take that comes back to bars it already played (a restart with no marker) puts that stretch on a shared `Scrap N` part. A stretch of
+fewer than 6 bars is only logged. Three high notes (MIDI 96+) or more than 4 s of silence start a new take. **Benchmarks must be unrolled**:
+repeats, endings and D.C./D.S./Coda jumps are refused; unroll by hand in MuseScore.
 
 ## Setup
 

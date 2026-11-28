@@ -66,6 +66,34 @@ def top_staff_only(root):
     return changed
 
 
+JUMP_SOUND_ATTRS = ('dacapo', 'dalsegno', 'tocoda', 'fine', 'segno', 'coda')
+
+
+def refuse_if_rolled(root):
+    """The benchmark must already be unrolled: bars are matched as written, once each, in order. A repeat sign, a volta ending,
+    a D.C./D.S./Fine/Coda/Segno jump is refused (the output stacks every take bar for bar under one benchmark, so the
+    benchmark has to be the whole piece as it is played). Unroll it by hand in MuseScore and run again."""
+    found = []
+    for part in root.findall('part')[:1]:
+        for m in part.findall('measure'):
+            n = m.get('number')
+            if m.find('barline/repeat') is not None:
+                found.append(f"bar {n}: repeat sign")
+            if m.find('barline/ending') is not None:
+                found.append(f"bar {n}: volta ending")
+            for s in m.iter('sound'):
+                for a in JUMP_SOUND_ATTRS:
+                    if a in s.attrib:
+                        found.append(f"bar {n}: {a}")
+            for tag in ('segno', 'coda'):
+                if m.find(f'direction/direction-type/{tag}') is not None:
+                    found.append(f"bar {n}: {tag} sign")
+    if found:
+        raise SystemExit("benchmark is not unrolled (" + "; ".join(list(dict.fromkeys(found))[:6])
+                         + "): the output stacks every take bar for bar under one benchmark, so repeats, endings and jumps "
+                         "must be written out by hand in MuseScore first; then run again")
+
+
 def parse_score(xml_path):
     """Return (root, part, measures, flat, first_in_measure, info).
 
@@ -76,6 +104,7 @@ def parse_score(xml_path):
     Chord symbols (<harmony>) are ignored. Stacked notes (<chord/>) are refused: the benchmark is one line.
     """
     root = ET.parse(xml_path).getroot()
+    refuse_if_rolled(root)
     top_staff_only(root)
     part = root.find('part')
     measures = []

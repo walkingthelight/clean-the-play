@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from notes_lib import read_notes, nn
 from align_lib import parse_score, make_clusters, align
-from markers import split_takes
+from markers import split_takes, split_on_pauses
 
 # ----------------------------------------------------------------------------- parameters
 LEAD_WINDOW = 0.25        # s: bass/inner note struck this close BEFORE the melody note joins its chord
@@ -29,6 +29,7 @@ SPB_MIN, SPB_MAX = 0.25, 3.0   # plausible seconds per beat (240..20 bpm)
 PAUSE_MIN_S = 1.0         # a gap between melody notes is a pause if it runs this much over the run's own tempo...
 PAUSE_RATIO = 2.0         # ...and is more than this many times as long as that tempo predicts
 GRID = 0.5                # beats; eighth note
+MIN_RUN_BARS = 6          # a stretch of fewer bars than this is logged, never notated
 
 SHARP_SPELL = {0: ('C', 0), 1: ('C', 1), 2: ('D', 0), 3: ('D', 1), 4: ('E', 0), 5: ('F', 0), 6: ('F', 1),
                7: ('G', 0), 8: ('G', 1), 9: ('A', 0), 10: ('A', 1), 11: ('B', 0)}
@@ -65,6 +66,8 @@ def analyse_file(midi_path, flat, fim):
     (the take may be in any octave) and stay in the octave as played, so off is always 0. Returns (0, [take analyses], file log)."""
     notes, _, _ = read_notes(midi_path)
     takes, flog = split_takes(notes)
+    takes, plog = split_on_pauses(takes)      # more than 4 s of silence = a new take
+    flog = flog + plog
     cls = [make_clusters(t) for t in takes]
     off = 0
     res = [align(cl, flat, fim, off) for cl in cls]
@@ -205,7 +208,6 @@ def build_instances(A, flat, measures):
     off = A['off']
     out = []          # output measure instances in performance order
     stray = []
-    first_notated = True
     for ri, run in enumerate(runs):
         if len(run) < MIN_RUN_ANCHORS:
             stray.append(f"{cl[run[0]]['t0']:.2f}s: false start of {len(run)} note(s) at score {'m.' if flat[kof[run[0]]]['measure'] != 'pickup' else ''}{flat[kof[run[0]]]['measure']}; not notated")
@@ -262,14 +264,6 @@ def build_instances(A, flat, measures):
         mi0 = anc[0]['f']['mi']
         mi1 = anc[-1]['f']['mi']
         first_j, last_j = run[0], run[-1]
-        if first_notated and mi0 > 0:
-            # the take did not line up with the benchmark's opening: its first bar is skipped
-            m0 = measures[0]
-            out.append(dict(run=ri, score_m=m0['label'], mi=0, ok=False, flags=[], events=[],
-                            reasons=["take did not line up with the benchmark's opening"],
-                            n_expected=len(m0['attacks']), n_good=0, n_wrong=0, bpm=None,
-                            maxdev=None, early=[], t0=None, take=A['take'], pause=None))
-        first_notated = False
 
         # free extras that sit between two anchors of this run
         run_extras = [j for j in A['free_extras'] if first_j < j < last_j]
@@ -530,36 +524,6 @@ def attributes_el(m, prev, first, clef_octave=None, div=4):
     return at
 
 
-MARKER_LABEL = 'take marker'
-MARKER_SPELL = {0: ('C', 0), 4: ('E', 0), 7: ('G', 0)}
-
-
-def take_marker_bars(num, m, prev, div, spell):
-    """The two bars between takes, as (P1 bar, P1 bar, P2 bar, P2 bar) numbered num and num+1. Each is a full bar of the
-    benchmark's meter (m): P1 holds two bar rests; P2 holds a C major chord (C4 E4 G4) filling the first bar, then a bar rest."""
-    total = m['beats'] * 16 // m['beat_type']          # sixteenths in a full bar (a whole note in 4/4)
-    out = []
-    for part in ('P1', 'P2'):
-        for k in (0, 1):
-            me = ET.Element('measure')
-            me.set('number', str(num + k))
-            at = attributes_el(m, prev, False, div=div) if k == 0 else None
-            if at is not None:
-                me.append(at)
-            if part == 'P2' and k == 0:
-                words_dir(me, MARKER_LABEL)
-                parts = legal_split(total)
-                for j, v in enumerate(parts):
-                    note_el(me, [60, 64, 67], v, MARKER_SPELL, tie_start=j < len(parts) - 1, tie_stop=j > 0, div=div)
-            else:
-                nt = ET.SubElement(me, 'note')
-                ET.SubElement(nt, 'rest').set('measure', 'yes')
-                ET.SubElement(nt, 'duration').text = str(total * div // 4)
-                ET.SubElement(nt, 'voice').text = '1'
-            out.append(me)
-    return tuple(out)
-
-
 def piano_measure(num, m, inst, label_note, spell, prev, first, div=4, src_div=None):
     """m: the benchmark measure this bar copies (its length and meter apply)."""
     me = ET.Element('measure')
@@ -613,26 +577,58 @@ def piano_measure(num, m, inst, label_note, spell, prev, first, div=4, src_div=N
     return me
 
 
-def drop_ties(mel, kind):
-    """Cut a tie that crosses the bar line with nothing to join: a 'start' on the bar's last
-    note, or a 'stop' on its first note. Ties inside the bar are left alone."""
-    notes = [n for n in mel.findall('note') if n.find('rest') is None]
-    if not notes:
-        return
-    nt = notes[-1] if kind == 'start' else notes[0]
-    for tie in nt.findall('tie'):
-        if tie.get('type') == kind:
-            nt.remove(tie)
-    nots = nt.find('notations')
-    if nots is not None:
-        for td in nots.findall('tied'):
-            if td.get('type') == kind:
-                nots.remove(td)
-        if len(nots) == 0:
-            nt.remove(nots)
+def assign_staves(takes):
+    """Lay every notated stretch (run) on a staff. takes: [(take number, insts of that take)], insts as build_instances made them.
+    Returns (staves, log). A staff is dict(name, kind 'take' | 'scrap', bars {benchmark bar index: inst}, labels {bar index: text}).
+
+    * A stretch of fewer than MIN_RUN_BARS bars is logged and never notated.
+    * Each take gets one staff, "Take N", holding that take's longest stretch and any other stretch that does not share a bar
+      with it (a pass that jumps ahead, or comes back to bars not yet played, stays on the same staff).
+    * A stretch that does share a bar with a longer one is a restart without a marker. It goes to a shared "Scrap" staff (the
+      first with those bars free; a new one when none is), its first bar labelled with the take it came from.
+    Every staff is aligned bar for bar with the benchmark; a bar nobody played is left out here and written as a full-bar rest."""
+    takes_staves, scraps, log = [], [], []
+    for tno, insts in takes:
+        runs = {}
+        for x in insts:
+            runs.setdefault(x['run'], []).append(x)
+        cands = []
+        for r, bars in sorted(runs.items()):
+            bars.sort(key=lambda x: x['mi'])
+            span = f"{bars[0]['score_m']}-{bars[-1]['score_m']}" if len(bars) > 1 else f"{bars[0]['score_m']}"
+            if len(bars) < MIN_RUN_BARS:
+                log.append(f"take {tno}: {len(bars)} bar(s) at score m.{span}, fewer than {MIN_RUN_BARS}; not notated")
+                continue
+            cands.append((r, bars, span))
+        if not cands:
+            continue
+        cands.sort(key=lambda c: (-len(c[1]), c[0]))        # the longest stretch first; ties go to the earlier one
+        main = dict(name=f"Take {tno}", kind='take', bars={}, labels={})
+        for r, bars, span in cands:
+            mis = {x['mi'] for x in bars}
+            if not mis & main['bars'].keys():
+                main['bars'].update({x['mi']: x for x in bars})
+                continue
+            for sc in scraps:
+                if not mis & sc['bars'].keys():
+                    break
+            else:
+                sc = dict(name=f"Scrap {len(scraps) + 1}", kind='scrap', bars={}, labels={})
+                scraps.append(sc)
+            sc['bars'].update({x['mi']: x for x in bars})
+            sc['labels'][bars[0]['mi']] = f"take {tno}, restart: score m.{span}"
+            log.append(f"take {tno}: restart at score m.{span} ({len(bars)} bars) put on {sc['name']}")
+        takes_staves.append(main)
+    return takes_staves + scraps, log
 
 
-def build_score(measures, insts, title, info, breaks=None):
+def blank_bar():
+    return dict(ok=True, events=[], flags=[], reasons=[])
+
+
+def build_stack_score(measures, staves, title, info):
+    """One part for the benchmark, then one single-treble-staff part per staff of assign_staves, every part bar for bar the
+    benchmark's own bars (unrolled benchmark required): bar N of every staff sits under bar N of the benchmark."""
     spell = make_spell(info)
     # the output needs a sixteenth to be a whole number of divisions: scale the benchmark's up (1->4, 2->4, 3->12, 6->12) when it is not
     src_div = info['divisions']
@@ -646,43 +642,38 @@ def build_score(measures, insts, title, info, breaks=None):
     ET.SubElement(enc, 'software').text = 'Claude (melody-anchored MIDI transcription)'
     pl = ET.SubElement(sc, 'part-list')
     inst_name, inst_prog = info.get('instrument') or (None, None)     # part 1 keeps the benchmark's own instrument
-    for pid, nm, prog in (('P1', inst_name or 'Melody (benchmark)', inst_prog or 53), ('P2', 'Piano (live transcription)', 1)):
+    names = [('P1', inst_name or 'Melody (benchmark)', inst_prog or 53)] + [(f"P{k + 2}", s['name'], 1) for k, s in enumerate(staves)]
+    for pid, nm, prog in names:
         sp = ET.SubElement(pl, 'score-part')
         sp.set('id', pid)
         ET.SubElement(sp, 'part-name').text = nm
-        mi = ET.SubElement(sp, 'midi-instrument')
-        mi.set('id', pid + '-I1')
-        ET.SubElement(mi, 'midi-channel').text = '1' if pid == 'P1' else '2'
-        ET.SubElement(mi, 'midi-program').text = str(prog)
-    p1 = ET.SubElement(sc, 'part')
-    p1.set('id', 'P1')
-    p2 = ET.SubElement(sc, 'part')
-    p2.set('id', 'P2')
-    first_m = measures[0]['elem']
-    first_clef = first_m.find('attributes/clef')
-    tempo_dirs = [d for d in first_m.findall('direction') if is_tempo_dir(d)]
+        mi_ = ET.SubElement(sp, 'midi-instrument')
+        mi_.set('id', pid + '-I1')
+        ET.SubElement(mi_, 'midi-channel').text = '1' if pid == 'P1' else '2'
+        ET.SubElement(mi_, 'midi-program').text = str(prog)
+    parts = [ET.SubElement(sc, 'part') for _ in names]
+    for p, (pid, _, _) in zip(parts, names):
+        p.set('id', pid)
+    first_clef = measures[0]['elem'].find('attributes/clef')
+    tempo_dirs = [d for d in measures[0]['elem'].findall('direction') if is_tempo_dir(d)]
+    last = len(measures) - 1
+
+    def final_barline(me):
+        bl = ET.SubElement(me, 'barline')
+        bl.set('location', 'right')
+        ET.SubElement(bl, 'bar-style').text = 'light-heavy'
+
     prev = None
-    breaks = set(breaks or ())          # indexes (0-based) of the bars that open a new take after the first
-    n = 0                               # output bar number: real bars plus the two marker bars at each take change
-    for i, inst in enumerate(insts, start=1):
-        m = measures[inst['mi']]
-        src = m['elem']
-        if (i - 1) in breaks:
-            mk1, mk2, pm1, pm2 = take_marker_bars(n + 1, m, prev, out_div, spell)
-            p1.extend((mk1, mk2))
-            p2.extend((pm1, pm2))
-            n += 2
-            prev = m
-        n += 1
-        first = n == 1
-        after_break = (i - 1) in breaks
-        mel = copy.deepcopy(src)
+    for i, m in enumerate(measures):
+        n = i + 1
+        first = i == 0
+        mel = copy.deepcopy(m['elem'])
         strip_layout(mel)
         mel.set('number', str(n))
         if out_div != src_div:
             for dur_el in mel.iter('duration'):
                 dur_el.text = str(int(dur_el.text) * out_div // src_div)
-        # P1 is a melody-only copy: no layout, repeats/endings, chord symbols or repeated attributes/tempo
+        # the benchmark part is a melody-only copy: no layout, chord symbols or repeated attributes/tempo
         for tag in ('print', 'barline', 'attributes', 'harmony'):
             for e in mel.findall(tag):
                 mel.remove(e)
@@ -700,23 +691,15 @@ def build_score(measures, insts, title, info, breaks=None):
                 d = copy.deepcopy(d)
                 strip_layout(d)
                 mel.insert(1 + k, d)
-        # a tie with nowhere to land (the next output bar is not the next score bar) is cut
-        nxt = insts[i]['mi'] if i < len(insts) else None
-        if nxt != inst['mi'] + 1 or i in breaks:
-            drop_ties(mel, 'start')
-        if first or after_break or insts[i - 2]['mi'] != inst['mi'] - 1:
-            drop_ties(mel, 'stop')
-        if i == len(insts):
-            bl = ET.SubElement(mel, 'barline')
-            bl.set('location', 'right')
-            ET.SubElement(bl, 'bar-style').text = 'light-heavy'
-        p1.append(mel)
-        label = None
-        if m['implicit']:
-            label = 'pickup' if n > 1 else None
-        elif str(inst['score_m']) != str(n):
-            label = f"= score m.{inst['score_m']}"
-        p2.append(piano_measure(n, m, inst, label, spell, prev, first, div=out_div, src_div=src_div))
+        if i == last:
+            final_barline(mel)
+        parts[0].append(mel)
+        for part, s in zip(parts[1:], staves):
+            me = piano_measure(n, m, s['bars'].get(i) or blank_bar(), s['labels'].get(i), spell, prev, first,
+                               div=out_div, src_div=src_div)
+            if i == last:
+                final_barline(me)
+            part.append(me)
         prev = m
     return sc
 
