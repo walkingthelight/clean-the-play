@@ -455,30 +455,63 @@ class Matches(unittest.TestCase):
         self.assertLess(got["some-sing_play.mid"][1], 0.9)
 
 
-class TakeMarkerBars(unittest.TestCase):
-    def _bars(self, beats, beat_type):
-        m = dict(beats=beats, beat_type=beat_type, fifths=0, implicit=False, len=beats * 4.0 / beat_type)
-        p1a, p1b, p2a, p2b = transcribe.take_marker_bars(7, m, m, 4, {})
-        return p1a, p1b, p2a, p2b
+class Stacking(unittest.TestCase):
+    def _inst(self, run, mi):
+        return dict(run=run, mi=mi, score_m=str(mi + 1), ok=True, reasons=[], flags=[], events=[])
 
-    def _durs(self, me):
-        return [(n.find('duration').text, n.find('chord') is not None, n.find('rest') is not None,
-                 n.findtext('pitch/step'), n.findtext('pitch/octave')) for n in me.findall('note')]
+    def _run(self, run, a, b):
+        return [self._inst(run, mi) for mi in range(a, b + 1)]
 
-    def test_four_four_is_a_whole_note_c_major_chord_then_an_empty_bar(self):
-        p1a, p1b, p2a, p2b = self._bars(4, 4)
-        self.assertEqual([m.get('number') for m in (p1a, p1b, p2a, p2b)], ['7', '8', '7', '8'])
-        self.assertEqual(self._durs(p2a), [('16', False, False, 'C', '4'), ('16', True, False, 'E', '4'), ('16', True, False, 'G', '4')])
-        self.assertEqual(p2a.find('note/type').text, 'whole')
-        for bar in (p1a, p1b, p2b):
-            self.assertEqual(self._durs(bar), [('16', False, True, None, None)])      # one bar rest, a full bar long
+    def test_pause_over_four_seconds_starts_a_new_take(self):
+        n = lambda on, off: (on, off, 60, 80)
+        takes, log = markers.split_on_pauses([[n(0, 1), n(2, 3), n(7.5, 8)], [n(10, 20), n(23, 24)]])
+        self.assertEqual([len(t) for t in takes], [2, 1, 2])      # 4.5 s of silence splits; a held note counts until it ends
+        self.assertEqual(len(log), 1)
 
-    def test_other_meters_fill_the_whole_bar(self):
-        for beats, bt, total in ((3, 4, 12), (2, 4, 8), (6, 8, 12), (5, 4, 20)):
-            _, _, p2a, p2b = self._bars(beats, bt)
-            lengths = [int(n.find('duration').text) for n in p2a.findall('note') if n.find('chord') is None]
-            self.assertEqual(sum(lengths), total)
-            self.assertEqual(int(p2b.find('note/duration').text), total)
+    def test_short_runs_are_logged_not_notated(self):
+        staves, log = transcribe.assign_staves([(1, self._run(0, 0, 4) + self._run(1, 10, 20))])
+        self.assertEqual(sorted(staves[0]['bars']), list(range(10, 21)))
+        self.assertTrue(any('fewer than 6' in l for l in log))
+
+    def test_forward_jump_stays_on_the_take_staff_and_restart_goes_to_scrap(self):
+        t1 = self._run(0, 0, 9) + self._run(1, 14, 20)           # plays on, then skips ahead: one staff
+        t2 = self._run(0, 0, 7) + self._run(1, 0, 19)            # restarts at the top with no marker
+        staves, log = transcribe.assign_staves([(1, t1), (2, t2)])
+        self.assertEqual([s['name'] for s in staves], ['Take 1', 'Take 2', 'Scrap 1'])
+        self.assertEqual(sorted(staves[0]['bars']), list(range(0, 10)) + list(range(14, 21)))
+        self.assertEqual(sorted(staves[1]['bars']), list(range(0, 20)))     # the longer pass is the take's own staff
+        self.assertEqual(sorted(staves[2]['bars']), list(range(0, 8)))
+        self.assertIn('take 2', staves[2]['labels'][0])
+
+    def test_scrap_staff_is_shared_and_opens_another_only_on_overlap(self):
+        t = self._run(0, 0, 19) + self._run(1, 0, 7) + self._run(2, 10, 17) + self._run(3, 2, 9)
+        staves, _ = transcribe.assign_staves([(1, t)])
+        self.assertEqual([s['name'] for s in staves], ['Take 1', 'Scrap 1', 'Scrap 2'])
+        self.assertEqual(sorted(staves[1]['bars']), list(range(0, 8)) + list(range(10, 18)))
+
+    def test_stack_has_one_part_per_staff_each_bar_for_bar_with_the_benchmark(self):
+        _, _, measures, _, _, info = score()
+        bars = [dict(self._inst(0, mi), n_expected=0, n_good=0, n_wrong=0, early=[], bpm=None, maxdev=None, t0=None,
+                     take=0, pause=None) for mi in (1, 2)]
+        staves = [dict(name='Take 1', kind='take', bars={x['mi']: x for x in bars}, labels={})]
+        sc = transcribe.build_stack_score(measures, staves, 't', info)
+        parts = sc.findall('part')
+        self.assertEqual([p.get('id') for p in parts], ['P1', 'P2'])
+        self.assertEqual([len(p.findall('measure')) for p in parts], [len(measures)] * 2)
+        self.assertEqual(sc.findtext('part-list/score-part[@id="P2"]/part-name'), 'Take 1')
+        self.assertIsNone(sc.find('part/measure/barline/repeat'))
+
+    def test_rolled_benchmarks_are_refused(self):
+        for extra in ('<barline location="right"><repeat direction="backward"/></barline>',
+                      '<barline location="left"><ending number="1" type="start"/></barline>',
+                      '<direction><direction-type><words>D.C.</words></direction-type><sound dacapo="yes"/></direction>',
+                      '<direction><direction-type><coda/></direction-type></direction>'):
+            d = tempfile.mkdtemp()
+            p = Path(d) / "s.xml"
+            p.write_text(SCORE.replace('</measure>\n</part>', extra + '</measure>\n</part>'))
+            with self.assertRaises(SystemExit) as cm:
+                align_lib.parse_score(str(p))
+            self.assertIn('not unrolled', str(cm.exception))
 
     def test_benchmark_instrument_is_read(self):
         d = tempfile.mkdtemp()

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""On-demand post-process: move the best transcription of each song into _transcripts/_best.
+"""
+NEEDS ADAPTATION (2026-11-28): Clean the Play now writes a STACK, not a linear take-after-take score: part P1 is the benchmark once, then
+one single-treble-staff part per take ("Take N") and "Scrap N" parts, all bar for bar with the benchmark; no take-marker bars. The bar count here (`<measure ` // 2 - 2 x take markers) assumes two parts and marker bars; a stack has one part per take, each as long as the benchmark, so count notated bars per Take part instead and make the take, not the file, the unit being ranked.
+Adapt this script before it is next used.
+On-demand post-process: move the best transcription of each song into _transcripts/_best.
 
 Not part of the Clean the Play run. Usage: python3 best_transcripts.py [--list] [--transcripts DIR] [--log FILE]
 

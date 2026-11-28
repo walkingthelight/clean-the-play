@@ -1,6 +1,16 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-28 (Clean the Play: stacked output)
+### Changed (replaces the linear output)
+- `transcribe.build_stack_score` (replaces `build_score`): the .mxl holds the benchmark once, then one single-treble-staff part per take (`Take N`) and `Scrap N` parts, every part bar for bar with the benchmark. The take-marker bars, `= score m.N` labels and tie-cutting between takes are gone. A bar a take did not play is a full-bar rest; skipped bars keep their SKIPPED text.
+- `transcribe.assign_staves`: a take's longest stretch is its staff; stretches that share no bar with it stay on it (forward jumps); stretches that overlap (a restart with no marker) go to the first Scrap staff with those bars free, labelled with their take. Stretches under `MIN_RUN_BARS` (6) are logged, never notated.
+- `markers.split_on_pauses`: more than 4 s of silence (a held note counts as sounding) starts a new take, as a marker does.
+- `align_lib.refuse_if_rolled`: benchmarks with repeat signs, endings, D.C./D.S./Fine/Coda/Segno are refused (plays stay pending); they must be unrolled by hand. No unrolling is done.
+- `extend_notes.process_score` checks every take part against P1; `report.py` lists one table per staff.
+### Needs adapting when next used
+- `best_transcripts.py` (bar counting assumes two parts and marker bars) and `mxl_to_mp3.py` (two parts, all play at once). Both carry a note at the top of their docstring.
+
 ## 2026-11-23 (Clean the Play: .mscz benchmarks)
 ### Added
 - `bench_convert.py`: benchmarks may be MuseScore files. `resolve()` maps each benchmark to a MusicXML the transcriber can read: an `.mxl` is used as it is; an `.mscz` is converted with MuseScore 4's command line (`-j`, one launch for all missing ones) into `paths.CLEAN_THE_PLAY_CACHE` (`working files/_benchmark_cache`, safe to delete) as `<stem>.<hash of the .mscz>.mxl`. Editing the benchmark in MuseScore changes the hash, so the next run converts again and removes the older copy. The `.mscz` is only read. A failed conversion refuses that song only (same as a refused benchmark); `bench_convert.py FILE.mscz` converts by hand.
