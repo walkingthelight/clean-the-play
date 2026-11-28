@@ -565,10 +565,21 @@ class Dedupe(unittest.TestCase):
         self.assertEqual(sorted({u['on'] for u in unique}), [16])
 
     def test_a_fifth_overlapping_voice_opens_a_second_unique_staff(self):
-        unique = [dict(on=0, dur=16 - i, pitch=60 + i, takes={'T1'}, notscore=False) for i in range(5)]
+        unique = [dict(on=0, dur=16 - i, pitch=60 + i, takes={'T1'}, notscore=False, opt=False) for i in range(5)]
         lanes = dedupe_takes.unique_lanes(unique)
         self.assertEqual(len(lanes), 5)
         self.assertEqual(-(-len(lanes) // dedupe_takes.VOICES_PER_STAFF), 2)
+
+    def test_a_note_one_vote_short_is_marked_opt_in_its_own_chord(self):
+        base = [(0, 8, 72)]
+        # six takes played bar 1, 4 votes needed: G3 has 3 (one short, "opt."), C4 has 1 (not marked)
+        takes = [self._take(f"T{i}", base + [(8, 4, 55)]) for i in (1, 2, 3)] + [self._take(f"T{i}", base) for i in (4, 5, 6)]
+        takes[0][2].append(dict(on=8, dur=4, pitch=60))
+        common, unique, _ = dedupe_takes.vote(takes, self.STARTS, self.LENS, {})
+        by = {u['pitch']: u['opt'] for u in unique}
+        self.assertEqual(by, {55: True, 60: False})
+        lanes = dedupe_takes.unique_lanes(unique)
+        self.assertEqual(sorted(c['label'] or '' for lane in lanes for c in lane), ['', 'opt.'])
 
     def test_every_voice_fills_its_bar(self):
         _, _, measures, _, _, info = score()
