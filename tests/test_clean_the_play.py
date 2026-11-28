@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 import align_lib  # noqa: E402
 import ledger  # noqa: E402
 import dedupe_takes  # noqa: E402
+import unroll_benchmark  # noqa: E402
 import markers  # noqa: E402
 import transcribe  # noqa: E402
 
@@ -594,3 +595,75 @@ class Dedupe(unittest.TestCase):
                 if n.find('chord') is None:
                     tot[n.findtext('voice')] = tot.get(n.findtext('voice'), 0) + int(n.findtext('duration'))
             self.assertEqual(len(set(tot.values())), 1, tot)
+
+
+class Unroll(unittest.TestCase):
+    def _bars(self, spec):
+        """spec: one string per bar, tokens: F forward repeat, B backward, E1/E2/E12 start an ending (right after it is stop), S segno
+        name, T tocoda, C coda, DS, DC, FI fine."""
+        infos = []
+        for s in spec:
+            inf = dict(fwd=False, back=None, ending=None, dacapo=False, dalsegno=None, tocoda=None, fine=False, segno=None, coda=None)
+            for tok in s.split():
+                if tok == 'F': inf['fwd'] = True
+                elif tok == 'B': inf['back'] = 2
+                elif tok.startswith('E'): inf['ending'] = {int(c) for c in tok[1:]}
+                elif tok == 'S': inf['segno'] = 'a'
+                elif tok == 'T': inf['tocoda'] = 'c'
+                elif tok == 'C': inf['coda'] = 'c'
+                elif tok == 'DS': inf['dalsegno'] = 'a'
+                elif tok == 'DC': inf['dacapo'] = True
+                elif tok == 'FI': inf['fine'] = True
+            infos.append(inf)
+        return infos
+
+    def test_repeat_with_two_endings(self):
+        order, warns = unroll_benchmark.play_order(self._bars(['', 'F', '', 'E1 B', 'E2', '']))
+        self.assertEqual(order, [0, 1, 2, 3, 1, 2, 4, 5])
+        self.assertEqual(warns, [])
+
+    def test_repeat_without_a_forward_sign_goes_to_the_top(self):
+        order, _ = unroll_benchmark.play_order(self._bars(['', '', 'B']))
+        self.assertEqual(order, [0, 1, 2, 0, 1, 2])
+
+    def test_three_endings_each_closed_by_a_repeat(self):
+        order, _ = unroll_benchmark.play_order(self._bars(['F', '', 'E1 B', 'E2 B', 'E3']))
+        self.assertEqual(order, [0, 1, 2, 0, 1, 3, 0, 1, 4])
+
+    def test_da_capo_al_fine(self):
+        order, _ = unroll_benchmark.play_order(self._bars(['', 'FI', '', 'DC']))
+        self.assertEqual(order, [0, 1, 2, 3, 0, 1])
+
+    def test_dal_segno_al_coda(self):
+        order, warns = unroll_benchmark.play_order(self._bars(['', 'S', 'T', 'DS', 'C', '']))
+        self.assertEqual(order, [0, 1, 2, 3, 1, 2, 4, 5])
+        self.assertEqual(warns, [])
+
+    def test_an_ending_no_pass_reaches_is_warned(self):
+        _, warns = unroll_benchmark.play_order(self._bars(['F', 'E1', 'E2', '']))
+        self.assertTrue(any('never played' in w for w in warns))
+
+    def test_unrolled_file_has_no_marks_and_passes_the_benchmark_check(self):
+        d = tempfile.mkdtemp()
+        xml = ('<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list>'
+               '<part id="P1">'
+               '<measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+               '<barline location="left"><repeat direction="forward"/></barline>'
+               '<note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration></note></measure>'
+               '<measure number="2"><note><pitch><step>D</step><octave>5</octave></pitch><duration>16</duration></note>'
+               '<barline location="right"><repeat direction="backward"/></barline></measure>'
+               '</part></score-partwise>')
+        src = Path(d) / "s.mxl"
+        import zipfile
+        with zipfile.ZipFile(src, 'w') as z:
+            z.writestr('META-INF/container.xml', '<container><rootfiles><rootfile full-path="s.xml"/></rootfiles></container>')
+            z.writestr('s.xml', xml)
+        out, n0, n1, order, warns = unroll_benchmark.unroll(str(src))
+        self.assertEqual((n0, n1, order), (2, 4, [0, 1, 0, 1]))
+        self.assertTrue(out.endswith('s v2.mxl'))
+        root = unroll_benchmark.read_mxl(out)
+        self.assertIsNone(root.find('.//repeat'))
+        self.assertEqual([m.get('number') for m in root.findall('part/measure')], ['1', '2', '3', '4'])
+        with zipfile.ZipFile(out) as z:
+            Path(d, 'o.xml').write_bytes(z.read([n for n in z.namelist() if n.endswith('.musicxml')][0]))
+        align_lib.parse_score(str(Path(d) / 'o.xml'))        # not refused as rolled

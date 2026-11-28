@@ -14,6 +14,7 @@ score (the "benchmark"), so wrong notes, restarts and timing drift in the perfor
 | `extend_notes.py` | Lengthen chords that were rounded down to the benchmark note they sit under |
 | `ledger.py`, `report.py` | Processing log; per-run Markdown report |
 | `dedupe_takes.py` | Collapse a stacked file's takes into a Common staff (agreed notes that match the benchmark) and Unique staff/staves (everything else; notes one vote short of agreed are marked "opt.") |
+| `unroll_benchmark.py` | Write a rolled `.mxl` benchmark out in playing order as `<stem> v2.mxl` (for checking by eye; Clean the Play refuses rolled benchmarks) |
 | `best_transcripts.py` | Move the best transcription of each song into `_best` (**needs adapting to the stacked layout**) |
 | `bench_convert.py` | Convert `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached); run.py calls it |
 | `mxl_to_mp3.py` | Export MusicXML to MP3 with MuseScore 4 (Muse Sounds Grand Piano) (**needs adapting to the stacked layout**) |

@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-28 (Clean the Play: unroll_benchmark)
+### Added
+- `unroll_benchmark.py FILE.mxl... [--out DIR]`: writes `<stem> v2.mxl` beside a rolled benchmark (the original is only read) with the bars in playing order: repeats, volta endings (including "2, 3" lists and three endings), D.C./D.S./Fine/To Coda/Coda, as MuseScore plays them. Marks are removed, bars renumbered, ties cut where the order breaks one, key/time restated where a jump lands under a different signature. Prints the play order and CHECK warnings (bars no pass reaches; D.S./D.C. with no To Coda/Fine; a repeat and a D.S. on one bar). Bar numbers in the report are file positions (a pickup counts as 1). Tests added. `.mscz` benchmarks are not handled (export them to `.mxl` first).
+
 ## 2026-11-28 (Clean the Play: every run writes a dedup too)
 ### Changed
 - `run.py`: each transcription is followed by its deduplicated version, `<name> dedup.mxl`, written to `paths.CLEAN_THE_PLAY_DEDUPES` (`working files/_dedupe_takes`; `--dedupes DIR` overrides it, `--out` alone sends it there too, single-set and `--batch` write it beside the transcription). A dedupe that fails prints why and never undoes the transcription. `dedupe_takes.dedupe_mxl` is the entry point `run.py` calls; the standalone script is unchanged for hand-corrected files. Checked end to end on losing-my-mind 261118 in temporary folders (new unrolled benchmark): 231 bars on 10 staves, 118 common chords, 490 unique notes on 2 unique staves.
