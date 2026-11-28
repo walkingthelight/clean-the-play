@@ -6,7 +6,7 @@ Usage: python3 run.py [FOLDER]                  (default: paths.CLEAN_THE_PLAY)
           (defaults: FOLDER paths.CLEAN_THE_PLAY_BATCH; OUT paths.CLEAN_THE_PLAY_PROJECT; DIR paths.CLEAN_THE_PLAY_REPORTS,
            or OUT when --out is given)
 
-Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--reports DIR] [--archive DIR] [--log FILE]
+Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--dedupes DIR] [--reports DIR] [--archive DIR] [--log FILE]
        python3 run.py --suggest [PLAYS [BENCHMARKS]]
   With --matches FILE (a JSON {play file: benchmark file}, made before the run: paths.CLEAN_THE_PLAY_MATCHES), only the plays
   listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
@@ -18,7 +18,7 @@ Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PL
   files/_transcripts). A transcribed play is renamed '<song name> <YYMMDD>.mid', the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
   files/_plays), and gets a row in the processing log (paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
-  decide what runs. The transcription carries the same name: '<song name> <YYMMDD>.mxl'. Plays with no benchmark yet
+  decide what runs. The transcription carries the same name: '<song name> <YYMMDD>.mxl'. Each transcription also gets its deduplicated version, '<song name> <YYMMDD> dedup.mxl', in DEDUPES (default paths.CLEAN_THE_PLAY_DEDUPES; OUT when --out is given); see dedupe_takes.py. Plays with no benchmark yet
   stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. Reports are dated (<benchmark stem>_transcription_report_<date>.md)
   so a later run for the same benchmark does not overwrite an earlier one.
 
@@ -60,6 +60,7 @@ from align_lib import parse_score  # noqa: E402
 import bench_convert  # noqa: E402
 from transcribe import analyse_file, assign_staves, build_instances, build_stack_score, write_xml  # noqa: E402
 from extend_notes import process_score as extend_chords  # noqa: E402
+import dedupe_takes  # noqa: E402
 from report import make_report, quality  # noqa: E402
 import ledger  # noqa: E402
 
@@ -118,11 +119,13 @@ def process_set(folder, bench, mids, out_dir, report_dir=None):
     process_paths(os.path.join(folder, bench), [os.path.join(folder, m) for m in mids], out_dir, report_dir)
 
 
-def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=None, stems=None, extend=True):
+def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=None, stems=None, extend=True, dedupe_dir=None):
     """Transcribe each play against one benchmark. Returns one dict per play (name, bars, skipped, output)
     and writes the report to report_path (default <report_dir>/<benchmark stem>_transcription_report.md).
     stems, if given, maps a play path to the name (without extension) its outputs and report entries carry.
-    extend (default on): chords rounded down to the benchmark note are lengthened before the file is written (extend_notes.py)."""
+    extend (default on): chords rounded down to the benchmark note are lengthened before the file is written (extend_notes.py).
+    Every transcription is followed by its deduplicated version, '<name> dedup.mxl' in dedupe_dir (default: out_dir; dedupe_takes.py);
+    a dedupe that fails is reported and does not undo the transcription."""
     report_dir = report_dir or out_dir
     bstem = os.path.splitext(os.path.basename(bench_path))[0]
     results, stats = [], []
@@ -156,6 +159,14 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
             with zipfile.ZipFile(os.path.join(out_dir, f"{out_stem}.mxl"), 'w', zipfile.ZIP_DEFLATED) as z:
                 z.writestr('META-INF/container.xml', CONTAINER.format(n=out_stem))
                 z.write(xml_path, f"{out_stem}.musicxml")
+            dd = ""
+            try:
+                os.makedirs(dedupe_dir or out_dir, exist_ok=True)
+                dd_path, dd_st = dedupe_takes.dedupe_mxl(os.path.join(out_dir, f"{out_stem}.mxl"), dedupe_dir or out_dir, name=out_stem)
+                dd = os.path.basename(dd_path)
+                print(f"  dedup: {dd}: {dd_st['common_chords']} common chords, {dd_st['unique_notes']} unique notes on {dd_st['unique_staves']} staff/staves")
+            except (SystemExit, Exception) as e:      # the transcription is already written; a failed dedupe never undoes it
+                print(f"  dedup not written: {e}")
             n_ok = sum(1 for x in insts if x['ok'])
             print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(staves)} staff/staves, {n_ext} chords lengthened")
             stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
@@ -186,7 +197,7 @@ def file_play(play_path, archive_dir, name):
     return name
 
 
-def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_dir, archive_dir, matches_path=None):
+def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_dir, archive_dir, matches_path=None, dedupe_dir=None):
     rows = ledger.read_log(log_path)
     song_of = None
     if matches_path:      # the pairs were made beforehand; the file is checked whole before anything runs
@@ -217,7 +228,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     os.makedirs(report_dir, exist_ok=True)
     os.makedirs(archive_dir, exist_ok=True)
     bench_convert.resolve([os.path.join(benchmarks_dir, b) for b in todo], strict=False)    # all .mscz benchmarks in one MuseScore launch
-    print(f"outputs to {out_dir}\nreports to {report_dir}\nplays filed to {archive_dir}")
+    print(f"outputs to {out_dir}\ndedupes to {dedupe_dir or out_dir}\nreports to {report_dir}\nplays filed to {archive_dir}")
     now = datetime.datetime.now()
     bad_runs = []
     for i, (bench, plays) in enumerate(sorted(todo.items()), 1):
@@ -226,7 +237,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
         try:
             paths_ = [os.path.join(plays_dir, p) for p in plays]
             stats = process_paths(os.path.join(benchmarks_dir, bench), paths_, out_dir, report_dir, report_path=rep,
-                                  stems={p: new_name[p] for p in paths_})
+                                  stems={p: new_name[p] for p in paths_}, dedupe_dir=dedupe_dir)
         except SystemExit as e:      # a refused benchmark stops that song only; its plays stay pending
             print(f"  not processed (plays stay in {plays_dir}): {e}")
             continue
@@ -254,9 +265,9 @@ def main():
     batch = '--batch' in args
     pending = '--pending' in args
     list_only = '--list' in args
-    out = reports = log = archive = matches = None
+    out = reports = log = archive = matches = dedupes = None
     suggest = '--suggest' in args
-    for flag in ('--out', '--reports', '--log', '--archive', '--matches'):
+    for flag in ('--out', '--reports', '--log', '--archive', '--matches', '--dedupes'):
         if flag in args:
             k = args.index(flag)
             val = args[k + 1] if k + 1 < len(args) else sys.exit(f"{flag} needs a folder")
@@ -269,6 +280,8 @@ def main():
                 archive = val
             elif flag == '--matches':
                 matches = val
+            elif flag == '--dedupes':
+                dedupes = val
             else:
                 log = val
     args = [a for a in args if a not in ('--batch', '--pending', '--list', '--suggest')]
@@ -283,13 +296,14 @@ def main():
         report_dir = os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS)))
         plays_dir = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY_BATCH))
         archive_dir = os.path.abspath(archive or str(paths.CLEAN_THE_PLAY_PLAYS))
+        dedupe_dir = os.path.abspath(dedupes or (out_dir if out else str(paths.CLEAN_THE_PLAY_DEDUPES)))
         bench_dir = os.path.abspath(args[1] if len(args) > 1 else str(paths.CLEAN_THE_PLAY_BENCHMARKS))
         run_pending(list_only, out_dir, report_dir, os.path.abspath(log or str(paths.CLEAN_THE_PLAY_LOG)),
-                    plays_dir, bench_dir, archive_dir, os.path.abspath(matches) if matches else None)
+                    plays_dir, bench_dir, archive_dir, os.path.abspath(matches) if matches else None, dedupe_dir)
         return
     if not batch:
-        if out or reports or log or archive or matches:
-            sys.exit("--out, --reports, --log, --archive and --matches are for --batch / --pending runs; a single set writes into its own folder")
+        if out or reports or log or archive or matches or dedupes:
+            sys.exit("--out, --reports, --log, --archive, --matches and --dedupes are for --batch / --pending runs; a single set writes into its own folder")
         folder = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY))
         bench, mids = discover(folder)
         reports = os.path.join(folder, '_reports')      # reports go to the _reports archive folder when there is one

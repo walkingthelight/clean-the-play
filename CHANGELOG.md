@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-28 (Clean the Play: every run writes a dedup too)
+### Changed
+- `run.py`: each transcription is followed by its deduplicated version, `<name> dedup.mxl`, written to `paths.CLEAN_THE_PLAY_DEDUPES` (`working files/_dedupe_takes`; `--dedupes DIR` overrides it, `--out` alone sends it there too, single-set and `--batch` write it beside the transcription). A dedupe that fails prints why and never undoes the transcription. `dedupe_takes.dedupe_mxl` is the entry point `run.py` calls; the standalone script is unchanged for hand-corrected files. Checked end to end on losing-my-mind 261118 in temporary folders (new unrolled benchmark): 231 bars on 10 staves, 118 common chords, 490 unique notes on 2 unique staves.
+
 ## 2026-11-28 (Clean the Play: dedupe_takes labels)
 ### Changed
 - `dedupe_takes.py`: the take labels over unique chords (T2,T5 / "agreed, not the score") are gone; they made the score ungainly. Instead a unique note exactly one vote short of being agreed is marked `opt.`; such notes sit in a chord of their own so the mark is only on them (this can add a voice: 261110 now 4 voices, 261113 3, 261116 4; none needed a second Unique staff). Test added.
