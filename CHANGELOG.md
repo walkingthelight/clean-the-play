@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-28 (Clean the Play: dedupe_takes)
+### Added
+- `dedupe_takes.py STACK.mxl|.mscz [--out DIR]`: reads a stacked file (benchmark first, every other part or staff a take) and writes `<stem> dedup.mxl`: benchmark, `Common`, `Unique`. A note is (onset, pitch). In a bar played by n takes (rests and SKIPPED bars do not vote) a note is agreed when more than half of them have it and at least 3; its length is the median. Everything else goes to Unique at its own onset and length, so a misaligned take lands there too, in as many voices as needed (lanes by overlap); a fifth voice opens `Unique 2`, and so on. Each unique chord is labelled with its takes (T2,T5; S1 for Scrap). Hard rule: at a benchmark melody note the top agreed note must have the benchmark's pitch class, else it moves to Unique ("agreed, not the score"). Scrap staves count as takes. Tests added. Checked on Body and Soul 261116: 7 takes, 113 common chords, 212 unique notes in 4 voices on one staff; loads in MuseScore.
+
 ## 2026-11-28 (Clean the Play: stacked output)
 ### Changed (replaces the linear output)
 - `transcribe.build_stack_score` (replaces `build_score`): the .mxl holds the benchmark once, then one single-treble-staff part per take (`Take N`) and `Scrap N` parts, every part bar for bar with the benchmark. The take-marker bars, `= score m.N` labels and tie-cutting between takes are gone. A bar a take did not play is a full-bar rest; skipped bars keep their SKIPPED text.
