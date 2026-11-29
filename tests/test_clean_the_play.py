@@ -534,8 +534,8 @@ class Dedupe(unittest.TestCase):
     def _take(self, label, evs):
         return (label, label, [dict(on=o, dur=d, pitch=p) for o, d, p in evs])
 
-    def test_needed_is_a_majority_with_a_floor_of_three(self):
-        self.assertEqual([dedupe_takes.needed(n) for n in (1, 2, 3, 4, 5, 7)], [3, 3, 3, 3, 3, 4])
+    def test_needed_is_at_least_half_rounded_up(self):
+        self.assertEqual([dedupe_takes.needed(n) for n in (1, 2, 3, 4, 5, 6, 7)], [1, 1, 2, 2, 3, 3, 4])
 
     def test_agreed_note_is_common_and_a_lone_note_is_unique_with_its_take(self):
         melody = [(0, 8, 72)]
@@ -558,12 +558,12 @@ class Dedupe(unittest.TestCase):
         self.assertEqual(unique[0]['takes'], {'T1', 'T2', 'T3'})
         self.assertEqual(st['moved_not_score'], 1)
 
-    def test_a_bar_two_takes_played_has_nothing_common_and_a_non_player_does_not_vote_against(self):
+    def test_a_non_player_does_not_vote_against(self):
         takes = [self._take("T1", [(0, 8, 72), (16, 8, 72)]), self._take("T2", [(0, 8, 72), (16, 8, 72)]),
                  self._take("T3", [(0, 8, 72)]), self._take("T4", [(0, 8, 72)])]
         common, unique, _ = dedupe_takes.vote(takes, self.STARTS, self.LENS, {})
-        self.assertEqual([c['on'] for c in common], [0])                    # bar 2 had only two players: all unique
-        self.assertEqual(sorted({u['on'] for u in unique}), [16])
+        self.assertEqual([c['on'] for c in common], [0, 16])                # bar 2: 2 of its 2 players (not 2 of 4)
+        self.assertEqual(unique, [])
 
     def test_a_fifth_overlapping_voice_opens_a_second_unique_staff(self):
         unique = [dict(on=0, dur=16 - i, pitch=60 + i, takes={'T1'}, notscore=False, opt=False) for i in range(5)]
@@ -573,8 +573,8 @@ class Dedupe(unittest.TestCase):
 
     def test_a_note_one_vote_short_is_marked_opt_in_its_own_chord(self):
         base = [(0, 8, 72)]
-        # six takes played bar 1, 4 votes needed: G3 has 3 (one short, "opt."), C4 has 1 (not marked)
-        takes = [self._take(f"T{i}", base + [(8, 4, 55)]) for i in (1, 2, 3)] + [self._take(f"T{i}", base) for i in (4, 5, 6)]
+        # six takes played bar 1, 3 votes needed: G3 has 2 (one short, "opt."), C4 has 1 (not marked)
+        takes = [self._take(f"T{i}", base + [(8, 4, 55)]) for i in (1, 2)] + [self._take(f"T{i}", base) for i in (3, 4, 5, 6)]
         takes[0][2].append(dict(on=8, dur=4, pitch=60))
         common, unique, _ = dedupe_takes.vote(takes, self.STARTS, self.LENS, {})
         by = {u['pitch']: u['opt'] for u in unique}

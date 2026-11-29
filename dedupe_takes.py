@@ -8,8 +8,8 @@ multi-staff part) is one take, bar for bar under the benchmark. A hand-corrected
 
 Output: three kinds of part, all bar for bar with the benchmark.
   * Common: every note that enough takes agree on, written once. A note is (onset, pitch). In a bar played by n takes (a take
-    played a bar when any note sounds in it; rests and SKIPPED bars do not vote) a note is agreed when MORE THAN HALF of those n
-    takes have it and at least 3 do. Its length is the median of the takes' lengths.
+    played a bar when any note sounds in it; rests and SKIPPED bars do not vote) a note is agreed when AT LEAST HALF of those n
+    takes have it (rounded up: 1 of 1, 1 of 2, 2 of 3, 2 of 4, 3 of 5). Its length is the median of the takes' lengths.
   * Unique: everything else, in its own onset and length: notes that fewer takes have, notes at an onset no one else used (a
     misaligned take), and notes the takes agree on but that are WRONG against the benchmark. The unique staff has as many voices
     as it needs; MuseScore allows four per staff, so a fifth voice opens another staff (Unique 2, ...) even for a few bars.
@@ -40,8 +40,7 @@ sys.path.insert(0, HERE)
 from align_lib import parse_score, BASE  # noqa: E402
 from transcribe import (attributes_el, legal_split, make_spell, note_el, rest_el, words_dir)  # noqa: E402
 
-MIN_VOTES = 3             # an agreed note needs at least this many takes...
-VOICES_PER_STAFF = 4      # ...and MuseScore's limit per staff
+VOICES_PER_STAFF = 4      # MuseScore's limit per staff
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
              '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'
              '  </rootfiles>\n</container>\n')
@@ -127,8 +126,8 @@ def played_bars(events, bar_starts, bar_lens):
 
 
 def needed(n_played):
-    """Votes an agreed note needs in a bar played by n_played takes: more than half of them, and at least MIN_VOTES."""
-    return max(MIN_VOTES, n_played // 2 + 1)
+    """Votes an agreed note needs in a bar played by n_played takes: at least half of them (rounded up), never fewer than one."""
+    return max(1, (n_played + 1) // 2)
 
 
 def vote(takes, bar_starts, bar_lens, bench_attacks):
@@ -148,7 +147,7 @@ def vote(takes, bar_starts, bar_lens, bench_attacks):
             agreed.setdefault(on, {})[pitch] = voters
         else:
             rest.append((on, pitch, voters, False, len(voters) == needed(n_played[b]) - 1))
-    stats = dict(moved_not_score=0, bars_few_takes=sum(1 for n in n_played if 0 < n < MIN_VOTES))
+    stats = dict(moved_not_score=0)
     for on in sorted(agreed):
         # the hard rule: at a benchmark melody note the top agreed note must be that pitch class
         if on in bench_attacks and agreed[on]:
@@ -363,8 +362,7 @@ def main():
     os.makedirs(out_dir, exist_ok=True) if out_dir else None
     out, st = dedupe(os.path.abspath(args[0]), out_dir)
     print(f"{out}\n  {st['takes']} takes; {st['common_chords']} common chords; {st['unique_notes']} unique notes on "
-          f"{st['unique_staves']} staff/staves ({st['voices']} voices); {st['moved_not_score']} agreed-but-not-the-score note(s) moved to unique; "
-          f"{st['bars_few_takes']} bar(s) played by fewer than {MIN_VOTES} takes (all unique)")
+          f"{st['unique_staves']} staff/staves ({st['voices']} voices); {st['moved_not_score']} agreed-but-not-the-score note(s) moved to unique")
 
 
 if __name__ == '__main__':

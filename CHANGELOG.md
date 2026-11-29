@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-11-29 (Clean the Play: dedupe agreement is relative)
+### Changed
+- `dedupe_takes.py`: a note is agreed when at least half of the takes that played its bar have it (rounded up: 1 of 1, 1 of 2, 2 of 3, 2 of 4, 3 of 5, 4 of 7). The old rule (more than half, and at least 3 takes) left Common blank for every file with fewer than 3 takes. `MIN_VOTES` and the "bars played by fewer than 3 takes" stat are gone. With 1 or 2 takes everything is common (nothing is unique except notes the hard rule moves), and the "opt." mark only appears from 3 takes up. Existing dedups are not regenerated until re-run. Tests updated.
+
 ## 2026-11-28 (Clean the Play: unroll_benchmark)
 ### Added
 - `unroll_benchmark.py FILE.mxl... [--out DIR]`: writes `<stem> v2.mxl` beside a rolled benchmark (the original is only read) with the bars in playing order: repeats, volta endings (including "2, 3" lists and three endings), D.C./D.S./Fine/To Coda/Coda, as MuseScore plays them. Marks are removed, bars renumbered, ties cut where the order breaks one, key/time restated where a jump lands under a different signature. Prints the play order and CHECK warnings (bars no pass reaches; D.S./D.C. with no To Coda/Fine; a repeat and a D.S. on one bar). Bar numbers in the report are file positions (a pickup counts as 1). Tests added. `.mscz` benchmarks are not handled (export them to `.mxl` first).
