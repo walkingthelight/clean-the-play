@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""MP3 of each "<song> full.mxl" with the Unique staves left out: the benchmark (Tenor Saxophone, or Alto Saxophone when its melody goes above
-the tenor's range) plus Common and Rare (Grand Piano). A benchmark with no tempo marking at the start plays at quarter = 80.
+"""MP3 of each "<song> full.mxl" with the Unique staves left out: the benchmark (Tenor Saxophone; Alto when its melody goes above the tenor's
+range; Soprano when it goes above the alto's) plus Common and Rare (Grand Piano). A benchmark with no tempo marking at the start plays at quarter = 80.
 
 Usage: python3 full_to_mp3.py [SONG ...] [--src DIR] [--out DIR] [--force]
 Default: every "* full.mxl" in _full_takes (--src) -> "<song> full.mp3" in the iCloud "_full plays" folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
 Existing MP3s are skipped unless --force. The source .mxl files are only read.
 
 How: a copy of each full file is made with the Unique staves removed, the benchmark part set to Tenor (MusicXML instrument sound + midi
-program 67) or Alto (66) Saxophone, and a quarter = 80 tempo added to bar 1 when it has none (the benchmark files themselves are never touched), converted to a temporary .mscz (one MuseScore launch), the Common and Rare parts are given the Muse Sounds
+program 67), Alto (66) or Soprano (65) Saxophone, and a quarter = 80 tempo added to bar 1 when it has none (the benchmark files themselves are never touched), converted to a temporary .mscz (one MuseScore launch), the Common and Rare parts are given the Muse Sounds
 Grand Piano (as mxl_to_mp3.py does; MuseScore's command line otherwise plays imports with its built-in soundfont), and the .mscz files
 are exported to MP3 (one launch). The saxophone is MuseScore's built-in tenor sax sound, not Muse Sounds' Tenor Saxophone (its sound id
-is not known to this script; see the note in the CHANGELOG). Melodies above the alto's range are still played (and listed). Needs MuseScore 4 with the Muse Sounds Grand Piano installed.
+is not known to this script; see the note in the CHANGELOG). Melodies above the soprano's range are still played (and listed). Needs MuseScore 4 with the Muse Sounds Grand Piano installed.
 
 Project: Clean the Play
 Status: active
@@ -35,12 +35,13 @@ CONT = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
 STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 TENOR = (44, 76)                     # concert pitch range of a tenor sax (Ab2 to E5)
 ALTO = (49, 80)                      # and of an alto sax (Db3 to Ab5)
+SOPRANO = (56, 88)                   # and of a soprano sax (Ab3 to E6)
 DEFAULT_BPM = 80                     # quarter notes per minute for a benchmark with no tempo marking at the start
 
 
 def prep(src, dst):
-    """Write a copy of a full .mxl without its Unique staves, the benchmark part as a Tenor Saxophone (an Alto when its melody goes above
-    the tenor's range) and quarter = 80 in bar 1 if it has no tempo there. Returns dict(lo, hi, sax, tempo_added)."""
+    """Write a copy of a full .mxl without its Unique staves, the benchmark part as a Tenor Saxophone (an Alto above the tenor's range,
+    a Soprano above the alto's) and quarter = 80 in bar 1 if it has no tempo there. Returns dict(lo, hi, sax, tempo_added)."""
     z = zipfile.ZipFile(src)
     name = next(n for n in z.namelist() if n.endswith('.musicxml'))
     raw = z.read(name).decode('utf-8')
@@ -61,8 +62,12 @@ def prep(src, dst):
         if pe is not None:
             pitches.append(12 * (int(pe.findtext('octave')) + 1) + STEP[pe.findtext('step')] + int(pe.findtext('alter') or 0))
     lo, hi = (min(pitches), max(pitches)) if pitches else (None, None)
-    alto = hi is not None and hi > TENOR[1]
-    sax, sound, prog = ('Alto', 'alto', '66') if alto else ('Tenor', 'tenor', '67')
+    if hi is not None and hi > ALTO[1]:
+        sax, sound, prog = 'Soprano', 'soprano', '65'
+    elif hi is not None and hi > TENOR[1]:
+        sax, sound, prog = 'Alto', 'alto', '66'
+    else:
+        sax, sound, prog = 'Tenor', 'tenor', '67'
     sp = pl.find('score-part')                    # P1: the benchmark
     for c in list(sp):
         if c.tag != 'part-name':
@@ -133,15 +138,15 @@ def main():
     if not todo:
         return
     out.mkdir(parents=True, exist_ok=True)
-    flagged, n_alto, n_tempo = [], 0, 0
+    flagged, n_sax, n_tempo = [], {}, 0
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         jobs1 = []
         for i, f in enumerate(todo):
             info = prep(f, tmp / f"{i}.mxl")
-            n_alto += info['sax'] == 'Alto'
+            n_sax[info['sax']] = n_sax.get(info['sax'], 0) + 1
             n_tempo += info['tempo_added']
-            rng = ALTO if info['sax'] == 'Alto' else TENOR
+            rng = {'Alto': ALTO, 'Soprano': SOPRANO}.get(info['sax'], TENOR)
             if info['lo'] is not None and (info['lo'] < rng[0] or info['hi'] > rng[1]):
                 flagged.append(f"{f.stem}: benchmark runs {info['lo']}-{info['hi']}, outside the {info['sax'].lower()} sax's concert range {rng[0]}-{rng[1]}")
             jobs1.append((tmp / f"{i}.mxl", tmp / f"{i}.mscz"))
@@ -164,7 +169,7 @@ def main():
                 done += 1
             else:
                 print(f"  no MP3 made: {f.name}")
-    print(f"{done} MP3(s) written to {out}; {n_alto} with the alto sax, {len(todo) - n_alto} tenor; quarter = {DEFAULT_BPM} added to {n_tempo}")
+    print(f"{done} MP3(s) written to {out}; {', '.join(f'{v} {k.lower()}' for k, v in sorted(n_sax.items()))}; quarter = {DEFAULT_BPM} added to {n_tempo}")
     for x in flagged:
         print("  note:", x)
 
