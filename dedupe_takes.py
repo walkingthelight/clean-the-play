@@ -2,6 +2,7 @@
 """Deduplicate the takes of a stacked transcription into a Common staff and a Unique staff.
 
 Usage: python3 dedupe_takes.py STACK.mxl|STACK.mscz [--out DIR]      (default: next to the input, "<stem> dedup.mxl")
+       python3 dedupe_takes.py --all [--out DIR]    redo every transcript in _transcripts and _transcripts/_best into DIR (default _dedupe_takes)
 
 Input: a stacked file (see README, "Output layout"): the benchmark as the first part, then every other part (or every staff of a
 multi-staff part) is one take, bar for bar under the benchmark. A hand-corrected .mscz is fine (converted with MuseScore 4).
@@ -17,6 +18,12 @@ Output: three kinds of part, all bar for bar with the benchmark.
     a chord of their own so the mark is only on them). No other labels are written.
   * The benchmark rule is hard: where the benchmark has a melody note, the top agreed note at that onset must have its pitch class,
     or it is moved to the Unique staff even if every take played it.
+
+Octaves are folded: a note is its pitch class, and every note is written at its sounding pitch at or just below the benchmark note that
+sounds at that onset (so the melody stays on top), so C3 and C4 played at the same moment are one vote for C. The one exception is a take that itself
+plays the same pitch class in two octaves together: its octave nearest the benchmark note is its main note, and each further octave
+is a separate "doubling" note (written that many octaves from the main one), voted only by the takes that play it. The dedup staves
+use a plain treble clef (no 8vb), so they line up with the benchmark.
 
 Takes are never compared with the benchmark in any other way; Scrap staves count as takes; a file made by the old linear layout
 (take marker bars) is refused.
@@ -107,6 +114,54 @@ def merge_ties(raw):
     return events
 
 
+# ----------------------------------------------------------------------------- octave folding
+def bench_pitch_at(bench_notes, on):
+    """Sounding pitch of the benchmark note at or just before onset `on` (sixteenths); the first note if `on` precedes it.
+    bench_notes: [(onset, midi)] sorted by onset."""
+    cur = bench_notes[0][1]
+    for t, m in bench_notes:
+        if t > on:
+            break
+        cur = m
+    return cur
+
+
+def home_pitch(pc, ref):
+    """The pitch of pitch class `pc` at or just below `ref` (the benchmark's pitch): the benchmark's own pitch class lands on it and the
+    rest sit in the octave under it, so the melody stays the top note."""
+    return ref - (ref - pc) % 12
+
+
+def fold_notes(takes, tol, bench_notes):
+    """{(onset, written pitch): [(take index, event)]} with octaves folded (see the module docstring). Notes of one pitch class
+    whose onsets are within `tol` sixteenths are one note (the onset most takes share is its onset; ties: the earlier) and a take
+    votes once for it. A take's own extra octaves of that pitch class are separate notes keyed by their written pitch."""
+    by_pc = {}
+    for ti, (_, _, ev) in enumerate(takes):
+        for e in ev:
+            by_pc.setdefault(e['pitch'] % 12, []).append((ti, e))
+    out = {}
+    for pc, items in by_pc.items():
+        left = list(items)
+        while left:
+            center = max(sorted({e['on'] for _, e in left}),
+                         key=lambda c: (len({ti for ti, e in left if abs(e['on'] - c) <= tol}), -c))
+            grab = [(ti, e) for ti, e in left if abs(e['on'] - center) <= tol]
+            left = [x for x in left if abs(x[1]['on'] - center) > tol]
+            home = home_pitch(pc, bench_pitch_at(bench_notes, center))
+            per_take = {}
+            for ti, e in grab:
+                cur = per_take.setdefault(ti, {})
+                if e['pitch'] not in cur or abs(e['on'] - center) < abs(cur[e['pitch']]['on'] - center):
+                    cur[e['pitch']] = e
+            for ti in sorted(per_take):
+                pitches = per_take[ti]
+                main = min(pitches, key=lambda p: (abs(p - home), p))
+                for p, e in pitches.items():
+                    out.setdefault((center, home + p - main), []).append((ti, e))
+    return out
+
+
 # ----------------------------------------------------------------------------- voting
 def bar_of(bar_starts, bar_lens, t):
     for i in range(len(bar_starts) - 1, -1, -1):
@@ -130,16 +185,20 @@ def needed(n_played):
     return max(1, (n_played + 1) // 2)
 
 
-def vote(takes, bar_starts, bar_lens, bench_attacks):
+def vote(takes, bar_starts, bar_lens, bench_attacks, bench_notes=None, tol=0):
     """takes: [(label, name, events)]; bench_attacks: {onset in sixteenths: pitch class} of the benchmark's melody notes.
+    bench_notes [(onset, midi)] turns octave folding on (fold_notes; tol = onset tolerance in sixteenths); without it notes are exact pitches.
     Returns (common, unique, stats). common: [dict(on, dur, pitches)]; unique: [dict(on, dur, pitch, takes)] with
     notscore=True on a note the takes agreed on but the benchmark does not have; opt=True on a note one vote short of agreed."""
     played = [played_bars(ev, bar_starts, bar_lens) for _, _, ev in takes]
     n_played = [sum(1 for p in played if i in p) for i in range(len(bar_starts))]
-    by_note = {}                                   # (on, pitch) -> [(take index, event)]
-    for ti, (_, _, ev) in enumerate(takes):
-        for e in ev:
-            by_note.setdefault((e['on'], e['pitch']), []).append((ti, e))
+    if bench_notes:
+        by_note = fold_notes(takes, tol, bench_notes)         # (on, written pitch) -> [(take index, event)]
+    else:
+        by_note = {}
+        for ti, (_, _, ev) in enumerate(takes):
+            for e in ev:
+                by_note.setdefault((e['on'], e['pitch']), []).append((ti, e))
     agreed, rest = {}, []
     for (on, pitch), voters in by_note.items():
         b = bar_of(bar_starts, bar_lens, on)
@@ -210,7 +269,7 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
         me.set('number', str(i + 1))
         if m['implicit']:
             me.set('implicit', 'yes')
-        at = attributes_el(m, prev, i == 0, clef_octave=-1, div=4)
+        at = attributes_el(m, prev, i == 0, div=4)
         if at is not None:
             me.append(at)
         wrote = 0
@@ -269,7 +328,8 @@ def build(root, bench_part, measures, flat, info, takes, title):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
-    common, unique, stats = vote(takes, bar_starts, bar_lens, bench_attacks)
+    bench_notes = sorted((round(f['beat'] * 4), f['midi']) for f in flat)
+    common, unique, stats = vote(takes, bar_starts, bar_lens, bench_attacks, bench_notes)
     lanes = unique_lanes(unique)
     n_staves = max(1, math.ceil(len(lanes) / VOICES_PER_STAFF))
     spell = make_spell(info)
@@ -357,6 +417,26 @@ def main():
         k = args.index('--out')
         out_dir = args[k + 1] if k + 1 < len(args) else sys.exit("--out needs a folder")
         del args[k:k + 2]
+    if '--all' in args:
+        import glob
+        import paths
+        args.remove('--all')
+        if args:
+            sys.exit(__doc__.split('\n\n')[0])
+        out_dir = out_dir or str(paths.CLEAN_THE_PLAY_DEDUPES)
+        os.makedirs(out_dir, exist_ok=True)
+        base = str(paths.CLEAN_THE_PLAY_TRANSCRIPTS)
+        files = sorted(glob.glob(os.path.join(base, '*.mxl')) + glob.glob(os.path.join(base, '_best', '*.mxl')))
+        bad = []
+        for f in files:
+            try:
+                dedupe_mxl(f, out_dir, name=os.path.splitext(os.path.basename(f))[0])
+            except (SystemExit, Exception) as e:     # one bad file never stops the rest
+                bad.append((os.path.basename(f), str(e)))
+        print(f"{len(files) - len(bad)} of {len(files)} dedups written to {out_dir}")
+        for n, e in bad:
+            print(f"  NOT written: {n}: {e}")
+        return
     if len(args) != 1:
         sys.exit(__doc__.split('\n\n')[0])
     os.makedirs(out_dir, exist_ok=True) if out_dir else None

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Combine the takes of EVERY play of a song into one file with Common, Rare and Unique staves.
 
-Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1]
+Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact]
        python3 full_takes.py --all  [--out DIR] ...
        python3 full_takes.py --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
 SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mxl" in DIR
@@ -15,6 +15,8 @@ Output (bar for bar with the benchmark): benchmark, then
   * Rare:   notes with at least --rare (default 20%) but under --common. Length = median.
   * Unique: everything else, each in its own onset and length, plus agreed-or-rare notes the benchmark's melody rule rejects
             (where the benchmark has a melody note, the top Common note at that onset must have its pitch class, else it moves here).
+--octaves fold (default) | exact: fold writes every note at its sounding pitch nearest the benchmark, one vote per pitch class, with a take's
+own extra octaves kept as separate doubling notes (see dedupe_takes.py); exact votes on exact pitches.
 --tol (default 1): notes of one pitch whose onsets are within that many sixteenths count as the same note (each take votes
 once); 0 = exact onsets only. Unique notes keep their own onset.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
@@ -93,10 +95,10 @@ def cluster_notes(takes, tol):
     return out
 
 
-def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol=1):
+def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol=1, bench_notes=None):
     played = [dt.played_bars(ev, bar_starts, bar_lens) for _, _, ev in takes]
     n_played = [sum(1 for p in played if i in p) for i in range(len(bar_starts))]
-    by_note = cluster_notes(takes, tol)
+    by_note = dt.fold_notes(takes, tol, bench_notes) if bench_notes else cluster_notes(takes, tol)
     tiers = {'common': {}, 'rare': {}}
     rest = []                                   # (on, pitch, voters, notscore)
     for (on, pitch), voters in by_note.items():
@@ -147,16 +149,21 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
     return chords(tiers['common']), sorted(rare, key=key), sorted(unique.values(), key=key), stats
 
 
+def bench_notes_of(flat):
+    return sorted((round(f['beat'] * 4), f['midi']) for f in flat)
+
+
 def voice_staves(notes):
     lanes = dt.unique_lanes(notes)
     return lanes, max(1, math.ceil(len(lanes) / dt.VOICES_PER_STAFF))
 
 
-def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1):
+def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
-    common, rare, unique, stats = tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol)
+    common, rare, unique, stats = tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol,
+                                              bench_notes_of(flat) if fold else None)
     r_lanes, r_n = voice_staves(rare)
     u_lanes, u_n = voice_staves(unique)
     spell = make_spell(info)
@@ -196,7 +203,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     return sc, stats
 
 
-def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1):
+def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True):
     first = None
     takes = []
     for f in files:
@@ -211,7 +218,7 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1):
         takes += [(f"{tag} {lab}", f"{tag} {nm}", ev) for lab, nm, ev in tk]
     root, part, measures, flat, info, _ = first
     title = f"{root.findtext('work/work-title') or song} (full takes)"
-    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol)
+    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{song} full.mxl")
     dt.write_mxl(sc, out)
@@ -219,7 +226,7 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1):
     return out, stats
 
 
-def tally(files, common_at, rare_at, tol):
+def tally(files, common_at, rare_at, tol, fold=True):
     """Notes per tier for one song, counted exactly as full_takes() would write them (no file written).
     Returns dict(plays, takes, bars, common, rare, unique) or dict(error=...) when the plays' bars differ."""
     first, takes = None, []
@@ -235,12 +242,13 @@ def tally(files, common_at, rare_at, tol):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
-    common, rare, unique, _ = tiered_vote(takes, bar_starts, bar_lens, attacks, common_at, rare_at, tol)
+    common, rare, unique, _ = tiered_vote(takes, bar_starts, bar_lens, attacks, common_at, rare_at, tol,
+                                          bench_notes_of(flat) if fold else None)
     return dict(plays=len(files), takes=len(takes), bars=len(measures), common=sum(len(c['pitches']) for c in common),
                 rare=len(rare), unique=len(unique))
 
 
-def write_tally(path, common_at, rare_at, tol):
+def write_tally(path, common_at, rare_at, tol, fold=True):
     from openpyxl import Workbook
     from openpyxl.styles import Font
     wb = Workbook()
@@ -250,7 +258,7 @@ def write_tally(path, common_at, rare_at, tol):
     for c in ws[1]:
         c.font = Font(bold=True)
     for song, files in sorted(find_transcripts().items()):
-        t = tally(files, common_at, rare_at, tol)
+        t = tally(files, common_at, rare_at, tol, fold)
         r = ws.max_row + 1
         if 'error' in t:
             ws.append([song, len(files)] + [None] * 9 + [t['error']])
@@ -273,7 +281,7 @@ def write_tally(path, common_at, rare_at, tol):
 
 def main():
     args = sys.argv[1:]
-    opts = {'--out': str(paths.CLEAN_THE_PLAY_FULL_TAKES), '--common': '0.5', '--rare': '0.2', '--tol': '1'}
+    opts = {'--out': str(paths.CLEAN_THE_PLAY_FULL_TAKES), '--common': '0.5', '--rare': '0.2', '--tol': '1', '--octaves': 'fold'}
     for o in list(opts):
         if o in args:
             k = args.index(o)
@@ -283,7 +291,7 @@ def main():
         args.remove('--tally')
         out = os.path.join(opts['--out'], 'full_takes_tally.xlsx')
         os.makedirs(opts['--out'], exist_ok=True)
-        write_tally(out, float(opts['--common']), float(opts['--rare']), int(opts['--tol']))
+        write_tally(out, float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold')
         print(out)
         return
     allflag = '--all' in args
@@ -298,7 +306,7 @@ def main():
         if s not in found:
             sys.exit(f"no transcripts for {s!r}; songs: {', '.join(sorted(found))}")
         try:
-            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']))
+            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold')
         except SystemExit as e:                 # one song that cannot be combined never stops an --all run
             if not allflag:
                 raise

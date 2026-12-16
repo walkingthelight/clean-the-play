@@ -13,7 +13,7 @@ score (the "benchmark"), so wrong notes, restarts and timing drift in the perfor
 | `markers.py` | Take markers: three or more very high notes (MIDI 96+) close together mean "starting over" |
 | `extend_notes.py` | Lengthen chords that were rounded down to the benchmark note they sit under |
 | `ledger.py`, `report.py` | Processing log; per-run Markdown report |
-| `dedupe_takes.py` | Collapse a stacked file's takes into a Common staff (agreed notes that match the benchmark) and Unique staff/staves (everything else; notes one vote short of agreed are marked "opt.") |
+| `dedupe_takes.py` | Collapse a stacked file's takes into a Common staff (agreed notes that match the benchmark) and Unique staff/staves (everything else; notes one vote short of agreed are marked "opt."). Octaves are folded: every note is written at or just below the benchmark pitch; `--all` redoes every transcript |
 | `full_takes.py` | Combine the takes of every play of a song into `<song> full.mxl` (Common 50%+, Rare 20-49%, Unique below; same-pitch notes within a sixteenth count as one); `--all` for every song, `--tally` for an Excel row per song |
 | `unroll_benchmark.py` | Write a rolled `.mxl` benchmark out in playing order as `<stem> v2.mxl` (for checking by eye; Clean the Play refuses rolled benchmarks) |
 | `best_transcripts.py` | Move the best transcription of each song into `_best` (**needs adapting to the stacked layout**) |
