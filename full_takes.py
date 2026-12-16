@@ -61,7 +61,9 @@ def load(path):
         xp = os.path.join(tmp, 's.xml')
         with open(xp, 'wb') as f:
             f.write(z.read(rf))
-        if b'take marker' in open(xp, 'rb').read():
+        with open(xp, 'rb') as fh:
+            old = b'take marker' in fh.read()
+        if old:
             raise SystemExit(f"{os.path.basename(path)}: old linear layout; needs the stacked layout")
         root, part, measures, flat, fim, info = parse_score(xp)
         return root, part, measures, flat, info, dt.read_takes(root, measures)

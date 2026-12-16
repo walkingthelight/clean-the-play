@@ -1,0 +1,188 @@
+"""full_takes: onset clustering, Common / Rare / Unique tiers, the benchmark rule, file discovery and an end-to-end build."""
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import full_takes as F  # noqa: E402
+
+BARS = ([0, 16], [16, 16])          # two 4/4 bars in sixteenths
+
+
+def take(label, *notes):
+    """notes: (onset, pitch) or (onset, pitch, dur). One take; every bar it has a note in counts as played."""
+    return (label, label, [dict(on=n[0], dur=n[2] if len(n) > 2 else 4, pitch=n[1]) for n in notes])
+
+
+def vote(takes, bench=None, common=0.5, rare=0.2, tol=1):
+    return F.tiered_vote(takes, BARS[0], BARS[1], bench or {}, common, rare, tol)
+
+
+class Clustering(unittest.TestCase):
+    def test_near_onsets_are_one_note_and_each_take_votes_once(self):
+        takes = [take('a', (0, 60)), take('b', (1, 60)), take('c', (0, 60), (1, 60))]
+        notes = F.cluster_notes(takes, 1)
+        self.assertEqual(list(notes), [(0, 60)])
+        self.assertEqual([ti for ti, _ in notes[(0, 60)]], [0, 1, 2])     # c is counted once, with its nearest event
+        self.assertEqual(notes[(0, 60)][2][1]['on'], 0)
+
+    def test_tolerance_zero_keeps_exact_onsets(self):
+        takes = [take('a', (0, 60)), take('b', (1, 60))]
+        self.assertEqual(sorted(F.cluster_notes(takes, 0)), [(0, 60), (1, 60)])
+
+    def test_a_chain_of_onsets_is_cut_at_the_tolerance_and_pitches_stay_apart(self):
+        takes = [take('a', (0, 60)), take('b', (1, 60)), take('c', (2, 60)), take('d', (3, 60)), take('e', (1, 61))]
+        notes = F.cluster_notes(takes, 1)
+        self.assertEqual(sorted(k for k in notes if k[1] == 60), [(1, 60), (3, 60)])    # 0,1,2 around 1; 3 is too far from 1
+        self.assertEqual(len(notes[(1, 60)]), 3)
+        self.assertEqual(len(notes[(1, 61)]), 1)
+
+    def test_densest_onset_is_the_centre_and_ties_go_to_the_earlier(self):
+        takes = [take('a', (4, 60)), take('b', (5, 60)), take('c', (5, 60)), take('d', (6, 60))]
+        self.assertEqual(list(F.cluster_notes(takes, 1)), [(5, 60)])
+        self.assertEqual(list(F.cluster_notes([take('a', (4, 60)), take('b', (5, 60))], 1)), [(4, 60)])
+
+
+class Tiers(unittest.TestCase):
+    def ten_takes(self, with_note):
+        """Ten takes that all play a filler note in bar 1 (so each played it); `with_note` of them also play C4 at 0 for 8."""
+        return [take(f"t{i}", (8, 72), *(((0, 60, 8),) if i < with_note else ())) for i in range(10)]
+
+    def tiers(self, with_note, **kw):
+        common, rare, unique, _ = vote(self.ten_takes(with_note), **kw)
+        has = lambda notes, p: any(p in (n['pitches'] if 'pitches' in n else [n['pitch']]) for n in notes)
+        return has(common, 60), has(rare, 60), has(unique, 60)
+
+    def test_boundaries(self):
+        self.assertEqual(self.tiers(5), (True, False, False))     # 50% is Common
+        self.assertEqual(self.tiers(4), (False, True, False))     # 40% is Rare
+        self.assertEqual(self.tiers(2), (False, True, False))     # 20% is Rare
+        self.assertEqual(self.tiers(1), (False, False, True))     # 10% is Unique
+
+    def test_thresholds_are_options(self):
+        self.assertEqual(self.tiers(2, rare=0.3), (False, False, True))
+        self.assertEqual(self.tiers(4, common=0.4), (True, False, False))
+
+    def test_share_is_of_takes_that_played_the_bar(self):
+        # 10 takes in all, only 4 play bar 2; 2 of those 4 have the note -> 50% -> Common, not 20% of ten
+        takes = [take(f"t{i}", (8, 72), *(((16, 60),) if i < 2 else ()), *(((20, 62),) if 2 <= i < 4 else ())) for i in range(10)]
+        common, rare, unique, _ = vote(takes)
+        self.assertTrue(any(60 in c['pitches'] for c in common))
+
+    def test_common_length_is_the_median_and_stops_at_the_next_onset(self):
+        takes = [take('a', (0, 60, 4)), take('b', (0, 60, 8)), take('c', (0, 60, 12)), take('d', (6, 62, 4)), take('e', (6, 62, 4)),
+                 take('f', (6, 62, 4))]
+        common, _, _, _ = vote(takes)
+        self.assertEqual([(c['on'], c['dur']) for c in common], [(0, 6), (6, 4)])     # median 8, clipped to the next onset
+
+    def test_rare_note_has_one_median_length_unique_notes_keep_their_own(self):
+        # of 20 takes: C4 is on 4 (20%, Rare); F4 is on 2 at the same onset, 10%, with two lengths (Unique, written once per length)
+        extra = {0: [(0, 60, 4)], 1: [(0, 60, 8)], 2: [(0, 60, 6)], 3: [(0, 60, 6)], 4: [(9, 65, 2)], 5: [(9, 65, 6)]}
+        takes = [take(f"t{k}", (8, 72), *extra.get(k, [])) for k in range(20)]
+        _, rare, unique, _ = vote(takes)
+        self.assertEqual([(n['pitch'], n['dur']) for n in rare], [(60, 6)])
+        self.assertEqual(sorted((n['pitch'], n['dur']) for n in unique), [(65, 2), (65, 6)])
+
+    def test_unique_note_keeps_its_own_onset(self):
+        takes = [take(f"t{i}", (0, 72)) for i in range(8)] + [take('x', (1, 64))]
+        _, _, unique, _ = vote(takes)
+        self.assertEqual([(n['on'], n['pitch']) for n in unique], [(1, 64)])
+
+
+class BenchmarkRule(unittest.TestCase):
+    def test_wrong_pitch_class_at_a_melody_note_moves_to_unique(self):
+        takes = [take(f"t{i}", (0, 62)) for i in range(4)]            # everyone plays D, the benchmark has C
+        common, rare, unique, stats = vote(takes, bench={0: 0})
+        self.assertEqual((common, stats['moved_not_score']), ([], 1))
+        self.assertTrue(unique[0]['notscore'])
+
+    def test_matching_pitch_class_stays_common(self):
+        common, _, _, stats = vote([take(f"t{i}", (0, 72)) for i in range(4)], bench={0: 0})
+        self.assertEqual((len(common), stats['moved_not_score']), (1, 0))
+
+
+class Files(unittest.TestCase):
+    def test_find_transcripts_groups_by_song_and_skips_other_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, '_best'))
+            for rel in ('my-song 261028.mxl', 'my-song 261028_2.mxl', '_best/my-song 261029.mxl', 'my-song 261028 dedup.mxl',
+                        'other 261101.mxl', 'notes.txt'):
+                open(os.path.join(d, rel), 'w').close()
+            found = F.find_transcripts(d)
+            self.assertEqual(sorted(found), ['my-song', 'other'])
+            self.assertEqual(sorted(os.path.basename(p) for p in found['my-song']),
+                             ['my-song 261028.mxl', 'my-song 261028_2.mxl', 'my-song 261029.mxl'])
+
+
+def musicxml(parts, bars=2):
+    """parts: [[(bar, step, octave) ...]] one list per part; the first is the benchmark. Whole-bar quarter-note rows in 4/4."""
+    out = ['<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list>']
+    for i in range(len(parts)):
+        out.append(f'<score-part id="P{i + 1}"><part-name>{"Benchmark" if i == 0 else f"Take {i}"}</part-name></score-part>')
+    out.append('</part-list>')
+    for i, notes in enumerate(parts):
+        out.append(f'<part id="P{i + 1}">')
+        for b in range(1, bars + 1):
+            out.append(f'<measure number="{b}">')
+            if b == 1:
+                out.append('<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type>'
+                           '</time><clef><sign>G</sign><line>2</line></clef></attributes>')
+            have = [(s, o) for bb, s, o in notes if bb == b]
+            for s, o in have:
+                out.append(f'<note><pitch><step>{s}</step><octave>{o}</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>')
+            out.append(f'<note><rest/><duration>{16 - 4 * len(have)}</duration><voice>1</voice></note></measure>' if len(have) < 4
+                       else '</measure>')
+        out.append('</part>')
+    out.append('</score-partwise>')
+    return ''.join(out)
+
+
+def write_mxl(path, xml):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('META-INF/container.xml', '<container><rootfiles><rootfile full-path="s.musicxml"/></rootfiles></container>')
+        z.writestr('s.musicxml', xml)
+
+
+class EndToEnd(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        bench = [(1, 'C', 4), (2, 'D', 4)]
+        # play 1: two takes agree with the benchmark; play 2: one take agrees, one plays E in bar 1
+        for name, takes in (('song 261001.mxl', [[(1, 'C', 4), (2, 'D', 4)], [(1, 'C', 4), (2, 'D', 4)]]),
+                            ('song 261002.mxl', [[(1, 'C', 4), (2, 'D', 4)], [(1, 'E', 4), (2, 'D', 4)]])):
+            write_mxl(os.path.join(self.d, name), musicxml([bench] + takes))
+        self.files = sorted(F.find_transcripts(self.d)['song'])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_combines_every_play_into_one_file(self):
+        out, st = F.full_takes('song', self.files, os.path.join(self.d, 'out'))
+        self.assertEqual((os.path.basename(out), st['files'], st['takes']), ('song full.mxl', 2, 4))
+        root = ET.fromstring(zipfile.ZipFile(out).read('song full.musicxml'))
+        names = [sp.findtext('part-name') for sp in root.findall('part-list/score-part')]
+        self.assertEqual(names, ['Benchmark', 'Common', 'Rare', 'Unique'])
+        self.assertTrue(all(len(p.findall('measure')) == 2 for p in root.findall('part')))
+        # bar 1: C by 3 of 4 takes is Common, E by 1 of 4 (25%) is Rare; bar 2: D by all
+        self.assertEqual((st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 1, 0))
+
+    def test_tally_matches_the_file(self):
+        t = F.tally(self.files, 0.5, 0.2, 1)
+        self.assertEqual((t['plays'], t['takes'], t['bars'], t['common'], t['rare'], t['unique']), (2, 4, 2, 2, 1, 0))
+
+    def test_plays_with_different_bars_are_refused(self):
+        write_mxl(os.path.join(self.d, 'song 261003.mxl'), musicxml([[(1, 'C', 4)], [(1, 'C', 4)]], bars=1))
+        files = sorted(F.find_transcripts(self.d)['song'])
+        with self.assertRaises(SystemExit):
+            F.full_takes('song', files, os.path.join(self.d, 'out'))
+        self.assertIn('error', F.tally(files, 0.5, 0.2, 1))
+
+
+if __name__ == '__main__':
+    unittest.main()
