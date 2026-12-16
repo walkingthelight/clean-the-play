@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Notate a live MIDI take with NO benchmark: a fixed bpm, 4/4, a sixteenth-note grid, the first note on beat 1 of bar 1.
 
-Usage: python3 notate_free.py PLAY.mid BPM [--take N] [--out DIR] [--split 60] [--grids 1,2]
+Usage: python3 notate_free.py PLAY.mid BPM [--take N] [--out DIR] [--split 60] [--grids 2]      (default: the eighth-note grid)
        python3 notate_free.py PLAY.mid BPM --list        rank the file's takes by how well they sit on the grid
 
+Belongs to the free_notation project (not Clean the Play); it lives in this repo for now. The eighth-note grid is the one to use: the
+sixteenth grid is cluttered by ordinary timing wobble. How accurate the notation is depends on how steady the playing is (a click helps).
 --grids 1,2 writes the take twice into one file, a pair of staves per grid: 1 = sixteenths, 2 = eighths (onsets and lengths snap to
 multiples of that many sixteenths; the first note stays on beat 1 either way).
+--follow: DEAD END, DO NOT USE (kept only as a record; decided 2026-12-16). It lets the grid follow the player (a phase-locked loop: after each onset the grid's phase moves 30% of the way to it and its tempo
+5% of the error, tempo held within 15% of BPM; mechanical, no judgement) and writes "... followed.mxl" instead. Rubato and real mistakes
+are indistinguishable to it; the printout compares how well each grid predicted the onsets. On lost-in-the-stars 261107_6 take 1 it predicted
+52% of onsets (sixteenths; fixed 43%) and 58% (eighths; fixed 54%), where chance is about 50%: no real gain, and its tempo ran off to 78 bpm.
 Time is the only input: a note at t seconds goes to sixteenth slot round((t - first note) * BPM / 60 * 4); a bar is always 16 slots.
 Takes are cut as in markers.py (three high notes, or more than 4 s of silence). Notes struck within 50 ms are one chord. Two staves,
 split at middle C (--split); one voice each, so a held note is cut at the next onset of its hand (counted in the printout).
@@ -14,7 +20,7 @@ on the beat (a rest starting on beat 2 is not written across the middle of the b
 A steadiness check prints how well the take sits on the grid and which bpm would sit best (drift shows up there).
 
 Project: Clean the Play
-Status: experiment
+Status: experiment (project: free_notation)
 Needs: mido (notes_lib)
 """
 import os
@@ -69,15 +75,63 @@ def best_bpm(onsets, lo, hi):
 
 
 # ----------------------------------------------------------------------------- quantising
-def quantise(chords, bpm, split, unit=1):
-    """Two hands of [dict(on, dur, pitches)] in sixteenth slots (all multiples of `unit`), plus counts."""
+FOLLOW = dict(alpha=0.3, beta=0.05, span=0.15)
+
+
+def fixed_slots(times, bpm, unit):
+    """(slot in grid steps per onset, f(seconds) -> position in sixteenths) on a rigid grid anchored on the first onset."""
+    qs = 60.0 / bpm / 4
+    t0 = times[0]
+    return [round((t - t0) / (qs * unit)) for t in times], (lambda off: (off - t0) / qs)
+
+
+def follow_slots(times, bpm, unit, alpha=0.3, beta=0.05, span=0.15):
+    """The same, with a grid that follows the player. q = seconds per grid step. At each onset: n = steps since the last grid point,
+    d = how late the onset is against that prediction; the grid point moves alpha*d toward it and q moves beta*d/n, held to +-span.
+    Also returns the prediction errors (in steps, before the update) and the tempo range reached (bpm)."""
+    import bisect
+    q0 = 60.0 / bpm / 4 * unit
+    q, s_prev, T = q0, 0, times[0]
+    anchors = [(T, 0, q)]
+    slots, errs = [0], []
+    for t in times[1:]:
+        x = (t - T) / q
+        n = max(0, round(x))
+        d = t - (T + n * q)
+        errs.append(x - n)
+        T = T + n * q + alpha * d
+        if n:
+            q = min(q0 * (1 + span), max(q0 * (1 - span), q + beta * d / n))
+        s_prev += n
+        slots.append(s_prev)
+        anchors.append((T, s_prev, q))
+    ts = [a[0] for a in anchors]
+
+    def pos(off):
+        k = max(0, bisect.bisect_right(ts, off) - 1)
+        Tk, sk, qk = anchors[k]
+        return (sk + (off - Tk) / qk) * unit
+    qs = [a[2] / unit * 4 for a in anchors]
+    return slots, pos, errs, (60.0 / max(qs), 60.0 / min(qs))
+
+
+def fixed_errors(times, bpm, unit):
     q = 60.0 / bpm / 4 * unit
-    t0 = chords[0][0]
+    return [(t - times[0]) / q - round((t - times[0]) / q) for t in times[1:]]
+
+
+def quantise(chords, bpm, split, unit=1, follow=None):
+    """Two hands of [dict(on, dur, pitches)] in sixteenth slots (all multiples of `unit`), plus counts."""
+    times = [t for t, _ in chords]
+    if follow:
+        steps, pos, _, _ = follow_slots(times, bpm, unit, **follow)
+    else:
+        steps, pos = fixed_slots(times, bpm, unit)
     hands = {'R': {}, 'L': {}}
-    for t, ns in chords:
-        s = round((t - t0) / q) * unit
+    for (t, ns), st in zip(chords, steps):
+        s = st * unit
         for off, p in ns:
-            e = max(s + unit, round((off - t0) / q) * unit)
+            e = max(s + unit, round(pos(off) / unit) * unit)
             h = hands['R' if p >= split else 'L'].setdefault(s, {})
             h[p] = max(h.get(p, 0), e)
     out, cut = {}, 0
@@ -172,7 +226,7 @@ def part_el(pid, chords, n_bars, fifths, clef, bpm=None):
     return part
 
 
-def notate(path, bpm, take_index, out_dir, split=60, grids=(1,)):
+def notate(path, bpm, take_index, out_dir, split=60, grids=(2,), follow=None):
     takes = takes_of(path)
     take = takes[take_index]
     chords = chords_of(take)
@@ -180,7 +234,7 @@ def notate(path, bpm, take_index, out_dir, split=60, grids=(1,)):
     spell = make_spell(dict(fifths=fifths, spell={}))
     made = []                                     # (unit, hands, cut)
     for u in grids:
-        hands, cut = quantise(chords, bpm, split, u)
+        hands, cut = quantise(chords, bpm, split, u, follow)
         for chs in hands.values():
             for c in chs:
                 c['spell'] = spell
@@ -188,7 +242,7 @@ def notate(path, bpm, take_index, out_dir, split=60, grids=(1,)):
     end = max(c['on'] + c['dur'] for _, hands, _ in made for chs in hands.values() for c in chs)
     n_bars = -(-end // BAR)
     stem = os.path.splitext(os.path.basename(path))[0]
-    title = f"{stem} take {take_index + 1} (fixed {bpm:g} bpm, 4/4)"
+    title = f"{stem} take {take_index + 1} (" + (f"tempo-following from {bpm:g} bpm" if follow else f"fixed {bpm:g} bpm") + ", 4/4)"
     sc = ET.Element('score-partwise')
     sc.set('version', '4.0')
     ET.SubElement(ET.SubElement(sc, 'work'), 'work-title').text = title
@@ -211,14 +265,18 @@ def notate(path, bpm, take_index, out_dir, split=60, grids=(1,)):
     for i, (pid, nm, chs, clef) in enumerate(plist):
         sc.append(part_el(pid, chs, n_bars, fifths, clef, bpm if i == 0 else None))
     os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, f"{stem} take {take_index + 1} @{bpm:g}bpm.mxl")
+    out = os.path.join(out_dir, f"{stem} take {take_index + 1} @{bpm:g}bpm{' followed' if follow else ''}.mxl")
     dt.write_mxl(sc, out)
     onsets = [t for t, _ in chords]
     per = []
+    times = [t for t, _ in chords]
     for k, (u, hands, cut) in enumerate(made):
         els = [p for p in sc.findall('part')[2 * k:2 * k + 2]]
         notes = [n for p in els for n in p.iter('note') if n.find('rest') is None and n.find('chord') is None]
-        per.append(dict(unit=u, cut=cut, ties=sum(1 for n in notes if n.find('tie[@type="start"]') is not None), pieces=len(notes),
+        fx = fixed_errors(times, bpm, u)
+        fo = follow_slots(times, bpm, u, **(follow or FOLLOW))
+        per.append(dict(unit=u, cut=cut, fixed_fit=sum(abs(e) < 0.25 for e in fx) / len(fx), follow_fit=sum(abs(e) < 0.25 for e in fo[2]) / len(fo[2]),
+                        bpm_range=fo[3], end_shift=(fo[0][-1] * u) - round((times[-1] - times[0]) / (60.0 / bpm / 4)), ties=sum(1 for n in notes if n.find('tie[@type="start"]') is not None), pieces=len(notes),
                         short=sum(1 for n in notes if n.findtext('type') in ('16th', '32nd')),
                         rests=sum(1 for p in els for n in p.iter('note') if n.find('rest') is not None)))
     stats = dict(per=per, out=out, bars=n_bars, chords=len(chords), notes=sum(len(ns) for _, ns in chords), fifths=fifths,
@@ -229,7 +287,10 @@ def notate(path, bpm, take_index, out_dir, split=60, grids=(1,)):
 
 def main():
     args = sys.argv[1:]
-    opts = {'--take': None, '--out': None, '--split': '60', '--grids': '1'}
+    opts = {'--take': None, '--out': None, '--split': '60', '--grids': '2'}
+    follow = FOLLOW if '--follow' in args else None
+    if follow:
+        args.remove('--follow')
     for o in list(opts):
         if o in args:
             k = args.index(o)
@@ -248,12 +309,17 @@ def main():
             if len(on) > 1:
                 print(f"take {i}: {len(t)} notes, {on[-1] - on[0]:.0f} s, fit at {bpm:g} bpm {grid_fit(on, bpm):.0%} (chance is about 50%)")
         return
-    st = notate(path, bpm, int(opts['--take']) - 1, opts['--out'] or os.path.dirname(os.path.abspath(path)), int(opts['--split']), tuple(int(x) for x in opts['--grids'].split(',')))
+    st = notate(path, bpm, int(opts['--take']) - 1, opts['--out'] or os.path.dirname(os.path.abspath(path)), int(opts['--split']), tuple(int(x) for x in opts['--grids'].split(',')), follow)
     print(f"{st['out']}\n  {st['bars']} bars, {st['notes']} notes in {st['chords']} chords, {st['seconds']:.0f} s; grid fit {st['fit']:.0%}; "
           f"best-fitting tempo {st['best']:g} bpm")
     for p in st['per']:
         print(f"  grid {p['unit']} ({'eighths' if p['unit'] == 2 else 'sixteenths' if p['unit'] == 1 else ''}): {p['pieces']} written notes, {p['ties']} tied, "
               f"{p['short']} sixteenth or shorter, {p['rests']} rests; {p['cut']} held note(s) cut short")
+        if follow:
+            print(f"     onsets the grid predicted within a quarter step: fixed {p['fixed_fit']:.0%}, following {p['follow_fit']:.0%} (chance about 50%); "
+                  f"tempo reached {p['bpm_range'][0]:.0f}-{p['bpm_range'][1]:.0f} bpm; by the last note the followed grid is {p['end_shift']:+d} sixteenths from the fixed one")
+        else:
+            print(f"     onsets within a quarter step of the fixed grid: {p['fixed_fit']:.0%} (chance about 50%)")
 
 
 if __name__ == '__main__':

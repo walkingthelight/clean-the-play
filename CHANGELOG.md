@@ -1,7 +1,13 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
-## 2026-12-16 (Clean the Play: notate_free, an experiment)
+## 2026-12-16 (notate_free: eighth grid is the default; tempo following is a dead end)
+### Changed
+- `notate_free.py` belongs to the **free_notation** project, not Clean the Play (it stays in this repo until it gets its own). `--grids` now defaults to `2` (eighths); the sixteenth grid is too cluttered by ordinary timing wobble. The result is usable: the song is recognisable, if wobbly, and how accurate it is depends on how steady the playing is, not on the processing.
+### Added (and abandoned)
+- `--follow`: a phase-locked-loop tempo follower (phase 30%, tempo 5%, held within 15% of the bpm). **Dead end, not to be used.** On lost-in-the-stars 261107_6 take 1 (90 bpm) it predicted 52% of onsets on the sixteenth grid (fixed grid: 43%) and 58% on the eighth grid (fixed: 54%), chance being about 50%; its tempo wandered to 78 bpm and it cut the piece from 68 bars to 65. Eighth-grid ties fell from 167 to 148, nothing more. Kept in the code only as a record of what was tried.
+
+## 2026-12-16 (notate_free, first version)
 ### Added
 - `notate_free.py PLAY.mid BPM [--take N] [--out DIR] [--split 60] [--grids 1,2]`: notates one take with no benchmark: a fixed bpm, 4/4, first note on beat 1 of bar 1, onsets and lengths snapped to a sixteenth (`--grids 1`) or eighth (`2`) grid; two staves split at middle C, one voice each; beat-aligned rests and ties; key = the major key with the fewest outside notes; `--grids 1,2` writes both versions into one file. `--list` ranks a file's takes by grid fit. Tried on lost-in-the-stars 261107_6 take 1 at 90 bpm: the take's pulse averages 89.7 bpm but wobbles locally (grid fit 44%, chance about 50%), so the sixteenth version is cluttered (313 ties, 230 notes of a sixteenth or shorter) and the eighth version much cleaner (167 ties, none shorter than an eighth), merging only 5 of 296 chords. Over 49 plays aligned to benchmarks, a fixed bpm without a click placed notes in the right sixteenth only 3-4% of the time; it needs a click. No tests yet.
 
