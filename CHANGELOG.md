@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-16 (notate_free moved out)
+### Removed
+- `notate_free.py`: it is the **free_notation** project, not Clean the Play, and now lives in its own repo (`walkingthelight/free-notation`, local `/Users/carlosdeleon/_Repos/free-notation`) with its history. The entries below are kept as the record of its first day here.
+
 ## 2026-12-16 (notate_free: eighth grid is the default; tempo following is a dead end)
 ### Changed
 - `notate_free.py` belongs to the **free_notation** project, not Clean the Play (it stays in this repo until it gets its own). `--grids` now defaults to `2` (eighths); the sixteenth grid is too cluttered by ordinary timing wobble. The result is usable: the song is recognisable, if wobbly, and how accurate it is depends on how steady the playing is, not on the processing.
