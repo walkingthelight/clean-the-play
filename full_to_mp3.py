@@ -7,15 +7,15 @@ Default: every "* full.mxl" in _full_takes (--src) -> "<song> full.mp3" in the i
 Existing MP3s are skipped unless --force. The source .mxl files are only read.
 
 How: a copy of each full file is made with the Unique staves removed, the benchmark part set to Tenor (MusicXML instrument sound + midi
-program 67), Alto (66) or Soprano (65) Saxophone, and a quarter = 80 tempo added to bar 1 when it has none (the benchmark files themselves are never touched), converted to a temporary .mscz (one MuseScore launch), the Common and Rare parts are given the Muse Sounds
-Grand Piano (as mxl_to_mp3.py does; MuseScore's command line otherwise plays imports with its built-in soundfont), and the .mscz files
-are exported to MP3 (one launch). The saxophone is MuseScore's built-in tenor sax sound, not Muse Sounds' Tenor Saxophone (its sound id
-is not known to this script; see the note in the CHANGELOG). Melodies above the soprano's range are still played (and listed). Needs MuseScore 4 with the Muse Sounds Grand Piano installed.
+program 67), Alto (66) or Soprano (65) Saxophone, and a quarter = 80 tempo added to bar 1 when it has none (the benchmark files themselves are never touched), converted to a temporary .mscz (one MuseScore launch), every part is given its Muse Sound in the
+.mscz's audiosettings.json (MuseScore's command line otherwise plays imports with its built-in soundfont), and the .mscz files
+are exported to MP3 (one launch). The saxophone and piano are both Muse Sounds (sound ids copied from the user's benchmark .mscz files: soprano 129, alto 130, tenor 131, grand piano 167). Melodies above the soprano's range are still played (and listed). Needs MuseScore 4 with the Muse Sounds Grand Piano installed.
 
 Project: Clean the Play
 Status: active
 Needs: MuseScore 4 (/Applications/MuseScore 4.app); stdlib only
 """
+import json
 import os
 import re
 import shutil
@@ -105,17 +105,35 @@ def prep(src, dst):
     return dict(lo=lo, hi=hi, sax=sax, tempo_added=not has_tempo)
 
 
-def set_piano(mscz):
-    """Give the piano parts of a .mscz (our temporary file) the Muse Sounds Grand Piano; the saxophone keeps MuseScore's default."""
+def muse_sax(name, uid, setup):
+    """audiosettings 'in' entry for a Muse Sounds saxophone (ids read from the user's own benchmark .mscz files)."""
+    return {'resourceMeta': {'attributes': {'museCategory': 'Muse Woodwinds', 'museName': name, 'musePack': 'Muse Woodwinds',
+                                            'museUID': uid, 'museVendorName': 'Muse', 'playbackSetupData': setup},
+                             'hasNativeEditorSupport': False, 'id': uid, 'type': 'muse_sampler_sound_pack', 'vendor': 'MuseSounds'},
+            'unitConfiguration': {}}
+
+
+MUSE_SOUND = {'grand-piano': M.MUSE_GRAND_PIANO,
+              'soprano-saxophone': muse_sax('Soprano Sax', '129', 'winds.saxophone.soprano'),
+              'alto-saxophone': muse_sax('Alto Sax', '130', 'winds.saxophone.alto'),
+              'tenor-saxophone': muse_sax('Tenor Sax', '131', 'winds.saxophone.tenor')}
+
+
+def set_sounds(mscz):
+    """Give the parts of a .mscz (our temporary file) their Muse Sounds: Grand Piano, and the benchmark's Tenor/Alto/Soprano Sax."""
     with zipfile.ZipFile(mscz) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
     mscx = next(d for i, d in items if i.filename.endswith('.mscx')).decode('utf-8')
-    piano = {p: i for p, i in M.part_instruments(mscx).items() if 'piano' in i}
-    settings = M.audiosettings(piano).encode('utf-8')
+    parts = M.part_instruments(mscx)
+    tracks = [{'in': MUSE_SOUND[iid], 'instrumentId': iid, 'partId': pid,
+               'out': {'auxSends': [{'active': True, 'signalAmount': 0.15}, {'active': True, 'signalAmount': 0.3}],
+                       'balance': 0, 'fxChain': {}, 'volumeDb': 0}} for pid, iid in parts.items() if iid in MUSE_SOUND]
+    settings = json.dumps({'activeSoundProfile': 'MuseSounds', 'aux': [], 'master': {'balance': 0, 'fxChain': {}, 'volumeDb': 0},
+                           'tracks': tracks}, indent=1).encode('utf-8')
     with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
         for i, d in items:
             z.writestr(i.filename, settings if i.filename == 'audiosettings.json' else d)
-    return len(piano)
+    return len(tracks)
 
 
 def main():
@@ -157,7 +175,7 @@ def main():
             if not mscz.exists():
                 print(f"  not converted: {f.name}")
                 continue
-            set_piano(mscz)
+            set_sounds(mscz)
             jobs2.append((mscz, tmp / f"{i}.mp3"))
             made.append((i, f))
         M.run_jobs(jobs2, tmp / 'jobs2.json')
