@@ -169,6 +169,7 @@ class EndToEnd(unittest.TestCase):
         names = [sp.findtext('part-name') for sp in root.findall('part-list/score-part')]
         self.assertEqual(names, ['Benchmark', 'Common', 'Rare', 'Unique'])
         self.assertTrue(all(len(p.findall('measure')) == 2 for p in root.findall('part')))
+        self.assertIsNone(root.find('.//clef-octave-change'))        # plain treble, level with the benchmark
         # bar 1: C by 3 of 4 takes is Common, E by 1 of 4 (25%) is Rare; bar 2: D by all
         self.assertEqual((st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 1, 0))
 
