@@ -1,6 +1,11 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-16 (full_to_mp3)
+### Added
+- `full_to_mp3.py`: one `<song> full.mp3` per full file in the iCloud `My Arrangements Audio/_full plays` folder (`paths.CLEAN_THE_PLAY_FULL_AUDIO`). The Unique staves are left out. The benchmark plays as a tenor sax, or an alto sax when its melody goes above the tenor's concert range (E5); Common and Rare play as the Muse Sounds Grand Piano. A benchmark with no tempo at the start of bar 1 plays at quarter = 80 (added to a temporary copy only). Songs still above the alto's range (A5) are exported and listed, not transposed. Existing MP3s are skipped unless `--force`.
+- Limitation: the sax is MuseScore's built-in tenor/alto sound, not the Muse Sounds saxophone (its sound id could not be found on this machine).
+
 ## 2026-12-16 (notate_free moved out)
 ### Removed
 - `notate_free.py`: it is the **free_notation** project, not Clean the Play, and now lives in its own repo (`walkingthelight/free-notation`, local `/Users/carlosdeleon/_Repos/free-notation`) with its history. The entries below are kept as the record of its first day here.

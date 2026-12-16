@@ -17,6 +17,7 @@ CLEAN_THE_PLAY_BATCH = CLEAN_THE_PLAY / "_to_be_processed"      # --pending inpu
 CLEAN_THE_PLAY_TRANSCRIPTS = CLEAN_THE_PLAY / "_transcripts"    # --pending output: <play>_transcribed.mxl
 CLEAN_THE_PLAY_DEDUPES = CLEAN_THE_PLAY / "_dedupe_takes"            # --pending output: <name> dedup.mxl (Common + Unique staves; dedupe_takes.py)
 CLEAN_THE_PLAY_FULL_TAKES = CLEAN_THE_PLAY / "_full_takes"        # <song> full.mxl: every take of every play of a song (Common / Rare / Unique staves; full_takes.py)
+CLEAN_THE_PLAY_FULL_AUDIO = Path("/Users/carlosdeleon/Library/Mobile Documents/com~apple~CloudDocs/My Arrangements/My Arrangements Audio/_full plays")   # full_to_mp3.py output (iCloud)
 CLEAN_THE_PLAY_REPORTS = CLEAN_THE_PLAY / "_reports"            # transcription reports are saved here
 CLEAN_THE_PLAY_BENCHMARKS = CLEAN_THE_PLAY / "_benchmarks"      # --pending: benchmarks stay here, <song>_benchmark.mscz (or .mxl)
 CLEAN_THE_PLAY_CACHE = CLEAN_THE_PLAY / "_benchmark_cache"          # .mscz benchmarks converted to .mxl (bench_convert.py); safe to delete
