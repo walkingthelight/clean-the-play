@@ -1,6 +1,11 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-16 (Clean the Play: full_takes)
+### Added
+- `full_takes.py SONG | --all | --tally [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1]`: combines every take of every play of a song (all `<song> <YYMMDD>[_n].mxl` in `_transcripts` and `_transcripts/_best`, scrap staves included) into `<song> full.mxl` in `_full_takes`: benchmark, Common (note on at least 50% of the takes that played its bar; median length), Rare (at least 20%, under 50%; median length) and Unique (everything below, own onset and length; plus Common notes the benchmark's melody rule rejects). Rare and Unique take as many staves as they need (4 voices each). No "opt." marks (Rare replaces them). Notes of one pitch whose onsets are within `--tol` sixteenths count as one note, each take voting once (`--tol 0` = exact onsets, as `dedupe_takes`). Plays whose bars differ are refused; `--all` skips such a song and lists it (cry-me-a-river today). `--tally` writes `full_takes_tally.xlsx`, one row per song with its Common / Rare / Unique note counts and shares, and no `.mxl`. Thresholds were set from the vote distribution of there-are-worse-things-i-could-do and lost-in-the-stars (no natural break between 10% and 50%; below 10% is mostly single-take notes). No tests yet.
+- `paths.py`: `CLEAN_THE_PLAY_FULL_TAKES`.
+
 ## 2026-11-29 (Clean the Play: dedupe agreement is relative)
 ### Changed
 - `dedupe_takes.py`: a note is agreed when at least half of the takes that played its bar have it (rounded up: 1 of 1, 1 of 2, 2 of 3, 2 of 4, 3 of 5, 4 of 7). The old rule (more than half, and at least 3 takes) left Common blank for every file with fewer than 3 takes. `MIN_VOTES` and the "bars played by fewer than 3 takes" stat are gone. With 1 or 2 takes everything is common (nothing is unique except notes the hard rule moves), and the "opt." mark only appears from 3 takes up. Existing dedups are not regenerated until re-run. Tests updated.
