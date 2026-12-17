@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Combine the takes of EVERY play of a song into one file with Common, Rare and Unique staves.
 
-Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact]
+Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill]
        python3 full_takes.py --all  [--out DIR] ...
        python3 full_takes.py --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
 SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mxl" in DIR
@@ -20,6 +20,9 @@ own extra octaves kept as separate doubling notes (see dedupe_takes.py); exact v
 --tol (default 1): notes of one pitch whose onsets are within that many sixteenths count as the same note (each take votes
 once); 0 = exact onsets only. Unique notes keep their own onset.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
+Rare reads like an instrument part: Common plus the Rare notes. Each visible rest in the first Rare staff is replaced by Common's notes
+and rests over the same time when that fits whole (see fill_rare: nothing in Rare is cut, moved or changed). --no-rare-fill leaves the Rare
+staff as voted. The Common / Rare / Unique counts (and the tally) are the votes, not the filled staff.
 
 Project: Clean the Play
 Status: active
@@ -158,7 +161,102 @@ def voice_staves(notes):
     return lanes, max(1, math.ceil(len(lanes) / dt.VOICES_PER_STAFF))
 
 
-def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True):
+def _bar_events(measure):
+    """Events of one measure: [dict(start, dur, voice, rest, hidden, els)] with chord notes grouped under their first note (els = the
+    note elements), positions in sixteenths from the bar line. Handles <backup> and <forward>."""
+    pos, ev, last = 0, [], None
+    for c in measure:
+        if c.tag == 'backup':
+            pos -= int(c.findtext('duration'))
+        elif c.tag == 'forward':
+            pos += int(c.findtext('duration'))
+        elif c.tag == 'note':
+            if c.find('chord') is not None and last is not None:
+                last['els'].append(c)
+                continue
+            d = int(c.findtext('duration'))
+            last = dict(start=pos, dur=d, voice=c.findtext('voice') or '1', rest=c.find('rest') is not None,
+                        hidden=c.get('print-object') == 'no', els=[c])
+            ev.append(last)
+            pos += d
+    return ev
+
+
+def _pitch_key(note):
+    p = note.find('pitch')
+    return (p.findtext('step'), p.findtext('alter') or '0', p.findtext('octave'))
+
+
+def _strip_tie(note, kind):
+    for t in note.findall('tie'):
+        if t.get('type') == kind:
+            note.remove(t)
+    nt = note.find('notations')
+    if nt is not None:
+        for t in nt.findall('tied'):
+            if t.get('type') == kind:
+                nt.remove(t)
+        if len(nt) == 0:
+            note.remove(nt)
+
+
+def fill_rare(common_part, rare_part):
+    """Fill the Rare staff's rests from Common so Rare reads as Common plus its own deviations. A visible rest in Rare's first voice is
+    replaced by the Common events (notes and rests) over the same time when (a) no Rare note, in any voice, sounds under that rest, (b)
+    no Common event starts before or ends after the rest, so every Common event is copied whole, and (c) at least one of them is a
+    note. Notes already in Rare are never changed, shortened or moved; a rest Common cannot fill whole stays a rest. Ties whose
+    partner was not copied are dropped. Edits rare_part in place. Returns dict(rests, filled, notes) counts."""
+    cm, rm = common_part.findall('measure'), rare_part.findall('measure')
+    com = [_bar_events(m) for m in cm]
+    seq = [(b, e) for b in range(len(com)) for e in com[b]]            # Common's events in time order (single voice)
+    index = {id(e): k for k, (b, e) in enumerate(seq)}
+    copied = set()
+    plan = []                                                           # (rare measure, rest element, [Common events])
+    stats = dict(rests=0, filled=0, notes=0)
+    for b, m in enumerate(rm):
+        rev = _bar_events(m)
+        busy = {k for e in rev if not e['rest'] for k in range(e['start'], e['start'] + e['dur'])}
+        for e in rev:
+            if not e['rest'] or e['hidden'] or e['voice'] != '1':
+                continue
+            stats['rests'] += 1
+            s0, s1 = e['start'], e['start'] + e['dur']
+            if any(k in busy for k in range(s0, s1)):
+                continue
+            over = [c for c in com[b] if c['start'] < s1 and c['start'] + c['dur'] > s0]
+            if not over or any(c['start'] < s0 or c['start'] + c['dur'] > s1 for c in over) or all(c['rest'] for c in over):
+                continue
+            plan.append((m, e['els'][0], over))
+            copied.update(id(c) for c in over)
+            stats['filled'] += 1
+            stats['notes'] += sum(1 for c in over if not c['rest'])
+    clones = {}                                                         # id(Common note) -> its copy in Rare
+    for m, rest_el_, over in plan:
+        at = list(m).index(rest_el_)
+        m.remove(rest_el_)
+        for c in over:
+            for el in c['els']:
+                new = copy.deepcopy(el)
+                new.find('voice').text = '1'
+                clones[id(el)] = new
+                m.insert(at, new)
+                at += 1
+    for k, (b, e) in enumerate(seq):                                    # drop (on the copies only) ties whose partner was not copied
+        if id(e) not in copied or e['rest']:
+            continue
+        for el in e['els']:
+            for kind, nb in (('start', k + 1), ('stop', k - 1)):
+                if not any(t.get('type') == kind for t in el.findall('tie')):
+                    continue
+                partner = seq[nb][1] if 0 <= nb < len(seq) else None
+                ok = partner is not None and id(partner) in copied and any(
+                    x.find('rest') is None and _pitch_key(x) == _pitch_key(el) for x in partner['els'])
+                if not ok:
+                    _strip_tie(clones[id(el)], kind)
+    return stats
+
+
+def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
@@ -191,19 +289,26 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     bp = copy.deepcopy(bench_part)
     bp.set('id', 'P1')
     sc.append(bp)
-    sc.append(dt.staff_part('P2', [common], measures, bar_starts, bar_lens, spell))
+    common_part = dt.staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
+    sc.append(common_part)
     pid = 3
+    fill = None
     for lanes, n in ((r_lanes, r_n), (u_lanes, u_n)):
         for k in range(n):
             vs = [list(l) for l in lanes[k * dt.VOICES_PER_STAFF:(k + 1) * dt.VOICES_PER_STAFF]] or [[]]
-            sc.append(dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell))
+            part = dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell)
+            if rare_fill and pid == 3:                        # only the first Rare staff is filled from Common
+                fill = fill_rare(common_part, part)
+            sc.append(part)
             pid += 1
     stats.update(takes=len(takes), common_chords=len(common), rare_notes=len(rare), unique_notes=len(unique),
                  rare_staves=r_n, unique_staves=u_n)
+    if fill:
+        stats.update(rare_rests=fill['rests'], rare_rests_filled=fill['filled'], rare_filled_notes=fill['notes'])
     return sc, stats
 
 
-def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True):
+def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True):
     first = None
     takes = []
     for f in files:
@@ -218,7 +323,7 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=Tru
         takes += [(f"{tag} {lab}", f"{tag} {nm}", ev) for lab, nm, ev in tk]
     root, part, measures, flat, info, _ = first
     title = f"{root.findtext('work/work-title') or song} (full takes)"
-    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold)
+    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{song} full.mxl")
     dt.write_mxl(sc, out)
@@ -315,6 +420,9 @@ def main():
         write_tally(out, float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold')
         print(out)
         return
+    rare_fill = '--no-rare-fill' not in args
+    if not rare_fill:
+        args.remove('--no-rare-fill')
     allflag = '--all' in args
     if allflag:
         args.remove('--all')
@@ -327,7 +435,7 @@ def main():
         if s not in found:
             sys.exit(f"no transcripts for {s!r}; songs: {', '.join(sorted(found))}")
         try:
-            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold')
+            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', rare_fill)
         except SystemExit as e:                 # one song that cannot be combined never stops an --all run
             if not allflag:
                 raise
@@ -336,7 +444,9 @@ def main():
             continue
         print(f"{out}\n  {st['files']} plays, {st['takes']} takes; {st['common_chords']} common chords; {st['rare_notes']} rare notes "
               f"on {st['rare_staves']} staff/staves; {st['unique_notes']} unique notes on {st['unique_staves']} staff/staves; "
-              f"{st['moved_not_score']} common note(s) rejected by the benchmark rule moved to unique")
+              f"{st['moved_not_score']} common note(s) rejected by the benchmark rule moved to unique"
+              + (f"; Rare staff: {st['rare_rests_filled']} of {st['rare_rests']} rests filled from Common ({st['rare_filled_notes']} notes)"
+                 if 'rare_rests' in st else ''))
 
     if skipped:
         print(f"\n{len(skipped)} song(s) skipped: {', '.join(skipped)}")

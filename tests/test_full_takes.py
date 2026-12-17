@@ -198,5 +198,87 @@ class TestRanks(unittest.TestCase):
         self.assertEqual([ws[f"N{r}"].value for r in range(2, 7)], [None, 1, 1, 3, None])
 
 
+class TestRareFill(unittest.TestCase):
+    """fill_rare: a Rare rest takes Common's notes and rests only when they fit it whole; nothing already in Rare changes."""
+
+    @staticmethod
+    def part(*bars):
+        p = ET.Element('part')
+        for i, items in enumerate(bars, 1):
+            m = ET.SubElement(p, 'measure')
+            m.set('number', str(i))
+            for it in items:
+                if it == 'backup16':
+                    ET.SubElement(ET.SubElement(m, 'backup'), 'duration').text = '16'
+                    continue
+                kind, dur = it[0], it[1]
+                n = ET.SubElement(m, 'note')
+                if kind == 'r' or kind == 'h':
+                    ET.SubElement(n, 'rest')
+                    if kind == 'h':
+                        n.set('print-object', 'no')
+                else:
+                    pitches = it[2] if isinstance(it[2], list) else [it[2]]
+                    for j, pc in enumerate(pitches):
+                        if j:
+                            n = ET.SubElement(m, 'note')
+                            ET.SubElement(n, 'chord')
+                        pe = ET.SubElement(n, 'pitch')
+                        ET.SubElement(pe, 'step').text = pc[0]
+                        ET.SubElement(pe, 'octave').text = pc[1:]
+                        ET.SubElement(n, 'duration').text = str(dur)
+                        if len(it) > 3:
+                            for ty in it[3]:
+                                ET.SubElement(n, 'tie').set('type', ty)
+                        ET.SubElement(n, 'voice').text = str(it[4] if len(it) > 4 else 1)
+                        n = None
+                    continue
+                ET.SubElement(n, 'duration').text = str(dur)
+                ET.SubElement(n, 'voice').text = '1' if kind == 'r' else '2'
+        return p
+
+    @staticmethod
+    def events(part):
+        return [[(e['start'], e['dur'], e['rest']) for e in F._bar_events(m)] for m in part.findall('measure')]
+
+    def test_rests_filled_with_common_notes_and_rests_that_fit_exactly(self):
+        # Rare: rest 0-4, E4 4-6, rest 6-8, rest 8-16.   Common: 16th note + dotted-eighth rest, then notes that fill the rest
+        common = self.part([('n', 1, ['E4', 'A4']), ('r', 3), ('n', 2, 'A4'), ('n', 2, 'C5'), ('n', 8, 'B4')])
+        rare = self.part([('r', 4), ('n', 2, 'E4'), ('r', 2), ('r', 8)])
+        st = F.fill_rare(common, rare)
+        self.assertEqual(self.events(rare)[0], [(0, 1, False), (1, 3, True), (4, 2, False), (6, 2, False), (8, 8, False)])
+        self.assertEqual(st['filled'], 3)
+        pit = [n.findtext('pitch/step') + n.findtext('pitch/octave') for n in rare.iter('note') if n.find('pitch') is not None]
+        self.assertEqual(pit, ['E4', 'A4', 'E4', 'C5', 'B4'])          # the chord copied at 0, Rare's own E4 stays, then 6-8 and 8-16
+
+    def test_common_event_crossing_the_rest_edge_leaves_the_rest(self):
+        common = self.part([('n', 6, 'G4'), ('n', 10, 'A4')])
+        rare = self.part([('n', 4, 'C4'), ('r', 4), ('n', 8, 'E4')])       # the rest 4-8 is crossed by Common's 0-6 and 6-16 notes
+        st = F.fill_rare(common, rare)
+        self.assertEqual(st['filled'], 0)
+        self.assertEqual(self.events(rare)[0], [(0, 4, False), (4, 4, True), (8, 8, False)])
+
+    def test_rest_with_nothing_but_common_rests_stays_and_busy_or_hidden_rests_are_skipped(self):
+        common = self.part([('r', 8), ('n', 8, 'G4')])
+        rare = self.part([('r', 8), ('r', 8)])
+        self.assertEqual(F.fill_rare(common, rare)['filled'], 1)           # only the second rest has a note over it
+        # a voice-2 note under a voice-1 rest makes the rest busy; a hidden voice-2 rest is never a candidate
+        common = self.part([('n', 16, 'G4')])
+        rare = self.part([('r', 16), 'backup16', ('n', 16, 'B3', [], 2)])
+        self.assertEqual(F.fill_rare(common, rare)['filled'], 0)
+        rare = self.part([('n', 16, 'B3'), 'backup16', ('h', 16)])
+        self.assertEqual(F.fill_rare(common, rare)['filled'], 0)
+
+    def test_rare_notes_and_the_common_part_are_untouched_and_orphan_ties_dropped(self):
+        common = self.part([('n', 4, 'G4', ['start']), ('n', 4, 'G4', ['stop']), ('n', 8, 'A4')])
+        before = ET.tostring(common)
+        rare = self.part([('r', 4), ('n', 4, 'C4'), ('r', 8)])
+        F.fill_rare(common, rare)
+        self.assertEqual(ET.tostring(common), before)
+        notes = [n for n in rare.iter('note') if n.find('rest') is None]
+        self.assertEqual([n.findtext('pitch/step') for n in notes], ['G', 'C', 'A'])
+        self.assertEqual(notes[0].findall('tie'), [])                      # its partner (Common's second G) was not copied
+
+
 if __name__ == '__main__':
     unittest.main()
