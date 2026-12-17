@@ -8,8 +8,9 @@ Existing MP3s are skipped unless --force. The source .mxl files are only read.
 Two modes
 - Default: the benchmark is a Tenor Sax (Alto when its melody goes above the tenor's range, Soprano above the alto's); Common and Rare
   are the Grand Piano. A benchmark with no tempo at the start plays at quarter = 80.
-- --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them; `sax` = satb-sax, or ttbb-sax when satb-sax
-  leaves notes out of range): the three lines (benchmark, Common, Rare) are
+- --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them). Family names pick the default quartet of a
+  family: `sax` = satb-sax, or ssaa-sax-brass (euphonium for the baritone) when satb-sax leaves notes out of range; `winds` = ssaa-woodwind;
+  `strings` = satb-strings; `brass` = ttbb-brass.: the three lines (benchmark, Common, Rare) are
   played by three instruments of a quartet taken from the SATB / SSAA / TTBB instrument cheat sheets. A quartet is an ordered list of
   slots, highest to lowest. Each line, in that order, takes the first unused slot whose instrument can play every note of the line (the
   range table INSTRUMENTS, concert pitch). The last line (Rare) may be dropped an octave to fit; the others never are. A line that fits
@@ -80,7 +81,10 @@ QUARTETS = {
 
 # Names that stand for a preference list: the first quartet that fits every note of every line is used; if none does, the one with the
 # fewest notes out of range (ties keep the earlier one).
-QUARTET_CHAINS = {'sax': ['satb-sax', 'ttbb-sax']}
+QUARTET_CHAINS = {'sax': ['satb-sax', 'ssaa-sax-brass'],      # the fallback swaps the baritone sax for a euphonium
+                  'winds': ['ssaa-woodwind'],
+                  'strings': ['satb-strings'],
+                  'brass': ['ttbb-brass']}
 
 
 def pick_quartet(name, lines):
