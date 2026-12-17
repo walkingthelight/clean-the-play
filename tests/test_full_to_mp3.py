@@ -65,7 +65,7 @@ class TestChain(unittest.TestCase):
 
 class TestBrass(unittest.TestCase):
     def test_trumpet_only_takes_lines_the_euphonium_cannot_reach(self):
-        low = [('benchmark', line(50, 65)), ('Common', line(50, 65)), ('Rare', line(50, 65))]
+        low = [('benchmark', line(56, 65)), ('Common', line(56, 65)), ('Rare', line(56, 65))]
         self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], low)], ['euphonium', 'euphonium', 'trumpet'])
         high = [('benchmark', line(60, 80)), ('Common', line(54, 80)), ('Rare', line(30, 40))]
         r = F.assign(F.QUARTETS['ttbb-brass'], high)
