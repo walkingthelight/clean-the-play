@@ -248,13 +248,31 @@ def tally(files, common_at, rare_at, tol, fold=True):
                 rare=len(rare), unique=len(unique))
 
 
+RANK_MIN_TAKES = 8        # the second rank column only ranks songs with at least this many takes (few takes make % Common trivially high)
+
+
+def ranks(ws, first, last):
+    """Fill columns M and N (the two rank columns) for song rows first..last. Values, not formulas. Share = Common / Total;
+    ties share a rank (1, 2, 2, 4); songs that cannot be combined, or with no notes, get none; N ranks only songs with RANK_MIN_TAKES+ takes."""
+    share = {}
+    for r in range(first, last + 1):
+        com, rare, uniq = (ws[f"{c}{r}"].value for c in 'EFG')
+        if isinstance(com, int) and com + rare + uniq:
+            share[r] = com / (com + rare + uniq)
+    for r, v in share.items():
+        ws[f"M{r}"] = 1 + sum(1 for x in share.values() if x > v)
+        if ws[f"C{r}"].value >= RANK_MIN_TAKES:
+            ws[f"N{r}"] = 1 + sum(1 for q, x in share.items() if x > v and ws[f"C{q}"].value >= RANK_MIN_TAKES)
+
+
 def write_tally(path, common_at, rare_at, tol, fold=True):
     from openpyxl import Workbook
     from openpyxl.styles import Font
     wb = Workbook()
     ws = wb.active
     ws.title = 'Notes by tier'
-    ws.append(['Song', 'Plays', 'Takes', 'Bars', 'Common', 'Rare', 'Unique', 'Total', '% Common', '% Rare', '% Unique', 'Note'])
+    ws.append(['Song', 'Plays', 'Takes', 'Bars', 'Common', 'Rare', 'Unique', 'Total', '% Common', '% Rare', '% Unique', 'Note', 'Rank by % Common',
+               f'Rank by % Common ({RANK_MIN_TAKES}+ takes)'])
     for c in ws[1]:
         c.font = Font(bold=True)
     for song, files in sorted(find_transcripts().items()):
@@ -264,10 +282,11 @@ def write_tally(path, common_at, rare_at, tol, fold=True):
             ws.append([song, len(files)] + [None] * 9 + [t['error']])
             continue
         ws.append([song, t['plays'], t['takes'], t['bars'], t['common'], t['rare'], t['unique'], f"=SUM(E{r}:G{r})",
-                   f"=IF(H{r}=0,\"\",E{r}/H{r})", f"=IF(H{r}=0,\"\",F{r}/H{r})", f"=IF(H{r}=0,\"\",G{r}/H{r})", None])
+                   f"=IF(H{r}=0,\"\",E{r}/H{r})", f"=IF(H{r}=0,\"\",F{r}/H{r})", f"=IF(H{r}=0,\"\",G{r}/H{r})", None, None, None])
         for col in 'IJK':
             ws[f"{col}{r}"].number_format = '0%'
     last = ws.max_row
+    ranks(ws, 2, last)
     ws.append(['All songs'] + [f"=SUM({c}2:{c}{last})" for c in 'BCDEFGH'] + [f"=E{last + 1}/H{last + 1}", f"=F{last + 1}/H{last + 1}",
               f"=G{last + 1}/H{last + 1}", f"Common >= {common_at:.0%} of takes that played the bar; Rare >= {rare_at:.0%}; Unique below; tolerance {tol} sixteenth(s)"])
     for c in ws[last + 1]:
@@ -275,6 +294,8 @@ def write_tally(path, common_at, rare_at, tol, fold=True):
     for col in 'IJK':
         ws[f"{col}{last + 1}"].number_format = '0%'
     ws.column_dimensions['A'].width = 44
+    ws.column_dimensions['M'].width = 18
+    ws.column_dimensions['N'].width = 26
     ws.freeze_panes = 'B2'
     wb.save(path)
 

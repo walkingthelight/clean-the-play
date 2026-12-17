@@ -185,5 +185,18 @@ class EndToEnd(unittest.TestCase):
         self.assertIn('error', F.tally(files, 0.5, 0.2, 1))
 
 
+class TestRanks(unittest.TestCase):
+    def test_ranks_share_ties_and_skip_few_takes_and_errors(self):
+        from openpyxl import Workbook
+        ws = Workbook().active
+        # song rows 2..6: (Takes, Common, Rare, Unique); row 6 cannot be combined
+        for r, (takes, c, ra, u) in enumerate([(3, 9, 0, 1), (10, 6, 2, 2), (12, 6, 2, 2), (9, 1, 1, 8)], start=2):
+            ws[f"C{r}"], ws[f"E{r}"], ws[f"F{r}"], ws[f"G{r}"] = takes, c, ra, u
+        ws["C6"] = 4
+        F.ranks(ws, 2, 6)
+        self.assertEqual([ws[f"M{r}"].value for r in range(2, 7)], [1, 2, 2, 4, None])
+        self.assertEqual([ws[f"N{r}"].value for r in range(2, 7)], [None, 1, 1, 3, None])
+
+
 if __name__ == '__main__':
     unittest.main()
