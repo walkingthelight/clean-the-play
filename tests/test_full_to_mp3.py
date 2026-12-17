@@ -46,17 +46,20 @@ class TestAssign(unittest.TestCase):
 
 
 class TestChain(unittest.TestCase):
-    def test_sax_uses_satb_when_it_fits_and_ttbb_when_only_that_fits(self):
+    def test_sax_uses_satb_when_it_fits_and_the_euphonium_version_when_only_that_fits(self):
         fits = [('benchmark', line(60, 80)), ('Common', line(50, 70)), ('Rare', line(40, 66))]
         self.assertEqual(F.pick_quartet('sax', fits), 'satb-sax')
-        # too low for any satb slot's top line? a line whose notes only the ttbb-sax slots hold
-        low = [('benchmark', line(52, 69)), ('Common', line(46, 66)), ('Rare', line(40, 60))]
-        self.assertIn(F.pick_quartet('sax', low), ('satb-sax', 'ttbb-sax'))
-        self.assertEqual(F.pick_quartet('satb-sax', low), 'satb-sax')       # a plain name is left alone
+        # a Rare line that tops out at 70: too high for the baritone sax, fine for the euphonium of the fallback quartet
+        high_rare = [('benchmark', line(60, 80)), ('Common', line(52, 72)), ('Rare', line(40, 70))]
+        self.assertEqual(F.pick_quartet('sax', high_rare), 'ssaa-sax-brass')
+        self.assertEqual(F.pick_quartet('satb-sax', high_rare), 'satb-sax')   # a plain name is left alone
+        self.assertEqual(F.pick_quartet('strings', high_rare), 'satb-strings')
+        self.assertEqual(F.pick_quartet('winds', high_rare), 'ssaa-woodwind')
+        self.assertEqual(F.pick_quartet('brass', high_rare), 'ttbb-brass')
 
     def test_nothing_fits_takes_the_quartet_with_fewest_notes_out(self):
         lines = [('benchmark', line(90, 100)), ('Common', line(90, 100)), ('Rare', line(90, 100))]
-        out = {q: sum(r[3] for r in F.assign(F.QUARTETS[q], lines)) for q in ('satb-sax', 'ttbb-sax')}
+        out = {q: sum(r[3] for r in F.assign(F.QUARTETS[q], lines)) for q in ('satb-sax', 'ssaa-sax-brass')}
         self.assertEqual(F.pick_quartet('sax', lines), min(out, key=lambda q: (out[q], q != 'satb-sax')))
 
 
