@@ -63,6 +63,16 @@ class TestChain(unittest.TestCase):
         self.assertEqual(F.pick_quartet('sax', lines), min(out, key=lambda q: (out[q], q != 'satb-sax')))
 
 
+class TestBrass(unittest.TestCase):
+    def test_trumpet_only_takes_lines_the_euphonium_cannot_reach(self):
+        low = [('benchmark', line(50, 65)), ('Common', line(50, 65)), ('Rare', line(50, 65))]
+        self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], low)], ['euphonium', 'euphonium', 'trumpet'])
+        high = [('benchmark', line(60, 80)), ('Common', line(54, 80)), ('Rare', line(30, 40))]
+        r = F.assign(F.QUARTETS['ttbb-brass'], high)
+        self.assertEqual([x[1] for x in r[:2]], ['trumpet', 'trumpet'])
+        self.assertEqual([x[3] for x in r[:2]], [0, 0])
+
+
 class TestTables(unittest.TestCase):
     def test_every_quartet_slot_is_a_known_instrument_with_a_muse_id(self):
         for q, slots in F.QUARTETS.items():

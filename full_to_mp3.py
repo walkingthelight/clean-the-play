@@ -10,7 +10,8 @@ Two modes
   are the Grand Piano. A benchmark with no tempo at the start plays at quarter = 80.
 - --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them). Family names pick the default quartet of a
   family: `sax` = satb-sax, or ssaa-sax-brass (euphonium for the baritone) when satb-sax leaves notes out of range; `winds` = ssaa-woodwind;
-  `strings` = satb-strings; `brass` = ttbb-brass.: the three lines (benchmark, Common, Rare) are
+  `strings` = satb-strings; `brass` = ttbb-brass. `--quartet auto` reads each song's family from quartet_assignment.csv
+  (paths.CLEAN_THE_PLAY_QUARTET_ASSIGNMENT: columns song, family, ...) and writes "<song> full.mp3"; songs with no family there are skipped.: the three lines (benchmark, Common, Rare) are
   played by three instruments of a quartet taken from the SATB / SSAA / TTBB instrument cheat sheets. A quartet is an ordered list of
   slots, highest to lowest. Each line, in that order, takes the first unused slot whose instrument can play every note of the line (the
   range table INSTRUMENTS, concert pitch). The last line (Rare) may be dropped an octave to fit; the others never are. A line that fits
@@ -26,6 +27,7 @@ Project: Clean the Play
 Status: active
 Needs: MuseScore 4 (/Applications/MuseScore 4.app); stdlib only
 """
+import csv
 import json
 import os
 import shutil
@@ -62,6 +64,7 @@ INSTRUMENTS = {
     'english-horn': ('English Horn', (52, 81), 'wind.reed.english-horn', 70, 'Muse Woodwinds', 'English Horn', '125', 'winds.oboe.english'),
     'bassoon': ('Bassoon', (34, 75), 'wind.reed.bassoon', 71, 'Muse Woodwinds', 'Bassoon', '133', 'winds.bassoon'),
     'euphonium': ('Euphonium', (40, 70), 'brass.euphonium', 59, 'Muse Brass', 'Euphonium', '116', 'winds.euphonium'),
+    'trumpet': ('Trumpet', (54, 82), 'brass.trumpet.bflat', 57, 'Muse Brass', 'Trumpet', '110', 'winds.trumpet'),   # to the range PDF's extreme Bb5
     'bass-trombone': ('Bass Trombone', (34, 65), 'brass.trombone.bass', 58, 'Muse Brass', 'Bass Trombone', '113', 'winds.trombone.bass'),
 }
 
@@ -73,7 +76,9 @@ QUARTETS = {
     'ssaa-woodwind': ['flute', 'oboe', 'english-horn', 'bassoon'],
     'ssaa-strings': ['violin', 'violin2', 'violas', 'cello'],
     'ssaa-sax-brass': ['soprano', 'alto', 'tenor', 'euphonium'],     # the mix was soprano sax/flugelhorn, flugelhorn/alto, alto, euphonium/tenor
-    'ttbb-brass': ['euphonium', 'euphonium', 'bass-trombone'],        # the mix started with a flugelhorn; its Euphonium 1, Euphonium 2, bass trombone/tuba
+    # the mix started with a flugelhorn, then Euphonium 1, Euphonium 2, bass trombone/tuba. The euphoniums come first; the trumpets (not in the
+    # sheet; they stand in for the flugelhorn) only take a line the euphonium cannot reach (above its Bb4).
+    'ttbb-brass': ['euphonium', 'euphonium', 'trumpet', 'trumpet', 'bass-trombone'],
     'ttbb-chamber': ['viola', 'violas', 'bassoon', 'cello'],
     'ttbb-sax': ['alto', 'tenor', 'tenor', 'baritone'],
 }
@@ -273,13 +278,21 @@ def main():
         for q, chain in QUARTET_CHAINS.items():
             print(f"{q:16} the first that fits: {', '.join(chain)}")
         return
-    if quartet and quartet not in QUARTETS and quartet not in QUARTET_CHAINS:
+    if quartet and quartet not in QUARTETS and quartet not in QUARTET_CHAINS and quartet != 'auto':
         sys.exit(f"unknown quartet {quartet!r}; one of: {', '.join(list(QUARTETS) + list(QUARTET_CHAINS))}")
     src, out = Path(opt['--src']), Path(opt['--out'])
-    suffix = f" {quartet}" if quartet else ''
+    suffix = f" {quartet}" if quartet and quartet != 'auto' else ''
     files = sorted(src.glob('* full.mxl'))
     if args:
         files = [f for f in files if f.name[:-len(' full.mxl')] in args]
+    family_of = {}
+    if quartet == 'auto':
+        with open(paths.CLEAN_THE_PLAY_QUARTET_ASSIGNMENT, newline='') as fh:
+            family_of = {r['song']: r['family'] for r in csv.DictReader(fh) if r['family']}
+        unsorted = [f.name for f in files if f.name[:-len(' full.mxl')] not in family_of]
+        files = [f for f in files if f.name[:-len(' full.mxl')] in family_of]
+        for u in unsorted:
+            print(f"  skipped, no family in the assignment file: {u}")
     todo = [f for f in files if force or not (out / f"{f.stem}{suffix}.mp3").exists()]
     print(f"{len(files)} full file(s); {len(todo)} to export; skipped (MP3 exists): {len(files) - len(todo)}")
     if not todo:
@@ -290,7 +303,7 @@ def main():
         tmp = Path(tmp)
         jobs1, keys = [], {}
         for i, f in enumerate(todo):
-            info = prep(f, tmp / f"{i}.mxl", quartet)
+            info = prep(f, tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mxl')]] if quartet == 'auto' else quartet)
             keys[i] = info['keys']
             n_tempo += info['tempo_added']
             for role, key, shift, outside, plo, phi in info['lines']:
