@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-16 (tally ranks)
+### Added
+- `full_takes_tally.xlsx`: two rank columns by % Common, `Rank by % Common` (all songs) and `Rank by % Common (8+ takes)` (`RANK_MIN_TAKES`; few takes make % Common trivially high). Values, not formulas; ties share a rank; songs that cannot be combined get none.
+
 ## 2026-12-16 (full_to_mp3)
 ### Added
 - `full_to_mp3.py`: one `<song> full.mp3` per full file in the iCloud `My Arrangements Audio/_full plays` folder (`paths.CLEAN_THE_PLAY_FULL_AUDIO`). The Unique staves are left out. The benchmark plays as a tenor sax, an alto sax when its melody goes above the tenor's concert range (E5), or a soprano sax when it goes above the alto's (A5); Common and Rare play as the Muse Sounds Grand Piano. A benchmark with no tempo at the start of bar 1 plays at quarter = 80 (added to a temporary copy only). Songs still above the soprano's range (E6) are exported and listed, not transposed. Existing MP3s are skipped unless `--force`.
