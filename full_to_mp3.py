@@ -8,7 +8,8 @@ Existing MP3s are skipped unless --force. The source .mxl files are only read.
 Two modes
 - Default: the benchmark is a Tenor Sax (Alto when its melody goes above the tenor's range, Soprano above the alto's); Common and Rare
   are the Grand Piano. A benchmark with no tempo at the start plays at quarter = 80.
-- --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them): the three lines (benchmark, Common, Rare) are
+- --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them; `sax` = satb-sax, or ttbb-sax when satb-sax
+  leaves notes out of range): the three lines (benchmark, Common, Rare) are
   played by three instruments of a quartet taken from the SATB / SSAA / TTBB instrument cheat sheets. A quartet is an ordered list of
   slots, highest to lowest. Each line, in that order, takes the first unused slot whose instrument can play every note of the line (the
   range table INSTRUMENTS, concert pitch). The last line (Rare) may be dropped an octave to fit; the others never are. A line that fits
@@ -75,6 +76,25 @@ QUARTETS = {
     'ttbb-chamber': ['viola', 'violas', 'bassoon', 'cello'],
     'ttbb-sax': ['alto', 'tenor', 'tenor', 'baritone'],
 }
+
+
+# Names that stand for a preference list: the first quartet that fits every note of every line is used; if none does, the one with the
+# fewest notes out of range (ties keep the earlier one).
+QUARTET_CHAINS = {'sax': ['satb-sax', 'ttbb-sax']}
+
+
+def pick_quartet(name, lines):
+    """Resolve a QUARTET_CHAINS name (or a plain quartet name) to the quartet to use for these lines [(role, pitches)]."""
+    if name not in QUARTET_CHAINS:
+        return name
+    best = None
+    for q in QUARTET_CHAINS[name]:
+        out = sum(r[3] for r in assign(QUARTETS[q], lines))
+        if out == 0:
+            return q
+        if best is None or out < best[0]:
+            best = (out, q)
+    return best[1]
 
 
 def muse_entry(key):
@@ -172,6 +192,7 @@ def prep(src, dst, quartet=None):
         roles = ['benchmark'] + [(sp.findtext('part-name') or '').split()[0] for sp in scores[1:]]
         lines = [(roles[k], pitches_of(parts[sp.get('id')])) for k, sp in enumerate(scores)]
         keys = []
+        quartet = pick_quartet(quartet, lines)
         for k, (sp, (role, key, shift, outside)) in enumerate(zip(scores, assign(QUARTETS[quartet], lines))):
             set_instrument(sp, key, k + 1)
             if shift:
@@ -203,7 +224,7 @@ def prep(src, dst, quartet=None):
         with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as o:
             o.writestr('META-INF/container.xml', CONT.format(n=stem))
             o.write(x, stem + '.musicxml')
-    return dict(lo=lo, hi=hi, tempo_added=not has_tempo, lines=line_info, keys=keys)
+    return dict(lo=lo, hi=hi, tempo_added=not has_tempo, lines=line_info, keys=keys, quartet=quartet)
 
 
 def set_sounds(mscz, keys=None):
@@ -245,9 +266,11 @@ def main():
     if quartet == 'list':
         for q, slots in QUARTETS.items():
             print(f"{q:16} {' > '.join(INSTRUMENTS[s][0] for s in slots)}")
+        for q, chain in QUARTET_CHAINS.items():
+            print(f"{q:16} the first that fits: {', '.join(chain)}")
         return
-    if quartet and quartet not in QUARTETS:
-        sys.exit(f"unknown quartet {quartet!r}; one of: {', '.join(QUARTETS)}")
+    if quartet and quartet not in QUARTETS and quartet not in QUARTET_CHAINS:
+        sys.exit(f"unknown quartet {quartet!r}; one of: {', '.join(list(QUARTETS) + list(QUARTET_CHAINS))}")
     src, out = Path(opt['--src']), Path(opt['--out'])
     suffix = f" {quartet}" if quartet else ''
     files = sorted(src.glob('* full.mxl'))
@@ -268,7 +291,7 @@ def main():
             n_tempo += info['tempo_added']
             for role, key, shift, outside, plo, phi in info['lines']:
                 if quartet:
-                    print(f"  {f.stem}: {role:9} {INSTRUMENTS[key][0]:18} (notes {plo}-{phi}{', dropped an octave' if shift else ''})")
+                    print(f"  {f.stem}: {info['quartet']:8} {role:9} {INSTRUMENTS[key][0]:18} (notes {plo}-{phi}{', dropped an octave' if shift else ''})")
                 if outside:
                     lo, hi = INSTRUMENTS[key][1]
                     notes.append(f"{f.stem}: {role} has {outside} note(s) outside the {INSTRUMENTS[key][0].lower()}'s range {lo}-{hi}")
