@@ -1,6 +1,14 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-16 (full_to_mp3 --quartet)
+### Added
+- `--quartet NAME`: the benchmark, Common and Rare lines are played by three instruments of one of nine quartets from the SATB / SSAA / TTBB instrument cheat sheets (`satb-orchestral`, `satb-strings`, `satb-sax`, `ssaa-woodwind`, `ssaa-strings`, `ssaa-sax-brass`, `ttbb-brass`, `ttbb-chamber`, `ttbb-sax`; flugelhorn left out). A quartet is an ordered list of slots, highest to lowest; each line in turn (benchmark, Common, Rare) takes the first unused slot whose instrument can play every note of the line. Only the last line (Rare) may be dropped an octave to fit. A line that fits nothing takes the free slot with the fewest notes out of range and the run reports it. Output `<song> full <quartet>.mp3`.
+- Instrument table `INSTRUMENTS`: concert-pitch ranges (standard values; the Music-COMP range PDF is images and omits saxes, euphonium and English horn) and the Muse Sounds ids, all read from the user's own `.mscz` scores (My Scores, 757 files): Soprano/Alto/Tenor/Baritone Sax 129-132, Violin 1/2 Solo 103/104, Viola Solo 105, Violas 93, Cello Solo 106, Contrabasses 95 (no solo exists), Flute 1 118, Oboe 124, English Horn 125, Bassoon 133, Euphonium 116, Bass Trombone 113.
+- Checked on you-cant-hurry-love for all nine quartets: playback pitches equal the source pitches for every instrument (no hidden transposition on import).
+### Changed
+- The `--lines` trial mode is gone (replaced by `--quartet`); the default mode is unchanged.
+
 ## 2026-12-16 (tally ranks)
 ### Added
 - `full_takes_tally.xlsx`: two rank columns by % Common, `Rank by % Common` (all songs) and `Rank by % Common (8+ takes)` (`RANK_MIN_TAKES`; few takes make % Common trivially high). Values, not formulas; ties share a rank; songs that cannot be combined get none.
