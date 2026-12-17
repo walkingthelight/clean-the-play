@@ -1,6 +1,12 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-16 (Rare staff filled from Common)
+### Changed
+- `full_takes.py`: the Rare staff now reads like an instrument part, Common plus its own deviations, instead of a part that pops in and out. Each visible rest in the first Rare voice is replaced by Common's notes and rests over the same time (`fill_rare`) when no Rare note sounds under it (any voice), no Common event starts before or ends after it (every Common event is copied whole, never cut), and at least one is a note. Nothing already in Rare is changed, shortened or moved; a rest that Common cannot fill whole stays a rest; ties whose partner was not copied are dropped (on the copies only, Common is untouched). Only the first Rare staff is filled. `--no-rare-fill` gives the old staff. The Common / Rare / Unique counts and the tally are the votes, so they do not change.
+- Effect on american-pie: Rare sounds 81% of the time (30% before); 129 of 175 rests filled with 316 Common notes; bars with no Rare note 46 to 3.
+- All 48 full files regenerated; the previous ones are in `_full_takes/_archive_before_rare_fill/` (data, not in git). Across the 48: no other staff changed, no Rare note lost, 5,050 note groups added to Rare. The notes-out-of-range check for the instrument quartets changes in 6 songs (the Rare staff now holds Common's wider notes): alone 1 to 2, i-cant-make-you-love-me 8 to 14, i-will-always-love-you 1 to 2, long-long-time 1 to 2, love-look-away 5 to 10, the-greatest 23 to 27. The MP3s and `quartet_assignment.csv` were not redone.
+
 ## 2026-12-16 (full_to_mp3 --quartet)
 ### Added
 - `--quartet NAME`: the benchmark, Common and Rare lines are played by three instruments of one of nine quartets from the SATB / SSAA / TTBB instrument cheat sheets (`satb-orchestral`, `satb-strings`, `satb-sax`, `ssaa-woodwind`, `ssaa-strings`, `ssaa-sax-brass`, `ttbb-brass`, `ttbb-chamber`, `ttbb-sax`; flugelhorn left out). A quartet is an ordered list of slots, highest to lowest; each line in turn (benchmark, Common, Rare) takes the first unused slot whose instrument can play every note of the line. Only the last line (Rare) may be dropped an octave to fit. A line that fits nothing takes the free slot with the fewest notes out of range and the run reports it. Output `<song> full <quartet>.mp3`.
