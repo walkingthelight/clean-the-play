@@ -1,6 +1,13 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (Common and Rare follow the benchmark's notes)
+### Added
+- `bench_notation.py`, called by `full_takes.py` after the Rare fill; applies to Common and every Rare staff. A note (chord plus ties) that starts exactly when a benchmark note (plus ties) starts: (1) is held to the end of the benchmark note when that is longer, through the rests after it and tied over barlines, stopping at the staff's next note (never cut, moved or changed); (2) when both end together, is split into the benchmark's pieces (dotted half tied to a quarter, eighth tied to a quarter, ...) instead of the default quarter + half + quarter splits. Triplet-length benchmark notes are skipped. `--no-bench-notation` turns it off. Same rules as the hand fix of `as-if-we-never-said-goodbye full.mscz`; the script's output for that song matches the hand-fixed score note for note in both staves.
+- Tests in `tests/test_bench_notation.py` (104 total).
+### Changed
+- All full files regenerated (previous ones in `_full_takes/_archive_before_bench_match/`, data not in git): 1,178 notes held to the melody's length, 84 more stopped at the next note, 663 re-split. No note lost or moved, bar lengths and ties verified.
+
 ## 2026-12-16 (Rare staff filled from Common)
 ### Changed
 - `full_takes.py`: the Rare staff now reads like an instrument part, Common plus its own deviations, instead of a part that pops in and out. Each visible rest in the first Rare voice is replaced by Common's notes and rests over the same time (`fill_rare`) when no Rare note sounds under it (any voice), no Common event starts before or ends after it (every Common event is copied whole, never cut), and at least one is a note. Nothing already in Rare is changed, shortened or moved; a rest that Common cannot fill whole stays a rest; ties whose partner was not copied are dropped (on the copies only, Common is untouched). Only the first Rare staff is filled. `--no-rare-fill` gives the old staff. The Common / Rare / Unique counts and the tally are the votes, so they do not change.
