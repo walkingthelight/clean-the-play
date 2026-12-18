@@ -167,22 +167,33 @@ def _replace(part, bar_starts, bar_lens, group, drop, pieces, leftover):
     for mi in {e['mi'] for e in group + drop} | set(new):
         m = measures[mi]
         kids = list(m)
-        v1 = [i for i, c in enumerate(kids) if c.tag == 'note' and (c.findtext('voice') or '1') == '1']
-        if not v1 or v1[-1] - v1[0] + 1 != len(v1):
+        notes1 = [i for i, c in enumerate(kids) if c.tag == 'note' and (c.findtext('voice') or '1') == '1']
+        if not notes1:
+            raise ValueError(f"bar {mi + 1}: no voice 1")
+        v1 = list(range(notes1[0], notes1[-1] + 1))          # voice 1 as one block; labels (directions) may sit inside it
+        if any(kids[i].tag in ('backup', 'forward') or (kids[i].tag == 'note' and (kids[i].findtext('voice') or '1') != '1') for i in v1):
             raise ValueError(f"bar {mi + 1}: voice 1 is not one block")
-        items, pos, cur = [], Fr(0), None
+        items, pos, cur, pending, orphans = [], Fr(0), None, [], []
         for i in v1:
             c = kids[i]
+            if c.tag != 'note':                              # a direction belongs to the note after it
+                pending.append(c)
+                continue
             if c.find('chord') is not None:
                 if cur is not None:
                     cur.append(c)
                 continue
             cur = None
             if id(c) not in removed:
-                cur = [c]
+                cur = pending + [c]
                 items.append((pos, cur))
+            else:
+                orphans += pending
+            pending = []
             pos += int(c.findtext('duration'))
-        items += [(Fr(a), els) for a, els in new.get(mi, [])]
+        fresh = sorted(new.get(mi, []), key=lambda x: x[0])
+        for n_, (a_, els) in enumerate(fresh):
+            items.append((Fr(a_), (orphans + els) if n_ == 0 else els))
         items.sort(key=lambda x: x[0])
         for i in reversed(v1):
             m.remove(kids[i])
