@@ -81,10 +81,52 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | Deduplicate | `ctp-dedupe` | `dedupe_takes` | Within one play: Common (agreed notes) and Unique staves, octaves folded to the benchmark |
 | Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one score: Common (50% of takes or more), Rare (20 to 49%), Unique; `--tally` writes an Excel row per song |
 | | | `bench_notation` | Makes Common, Rare and Unique hold notes as long as the melody and write them with its splits and ties; fits an 8vb or 8va clef to staves that would need many ledger lines |
-| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody as a saxophone, or the three lines on a chosen instrument quartet (`--quartet list`) |
+| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody as a saxophone, or the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
 | Utilities | `ctp-unroll` | `unroll_benchmark` | Writes a rolled benchmark out in playing order, to check it by eye |
 
 Each module's docstring lists its options; run any of them as `python3 -m clean_the_play.<module>`.
+
+## Audio quartet presets
+
+`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out, so three lines are heard: the
+benchmark, Common and Rare. By default the benchmark is a tenor sax (alto or soprano if the melody climbs above it) and Common and Rare
+share a grand piano. With `--quartet NAME` the three lines go to instruments from a preset quartet instead. It needs MuseScore 4 with
+the Muse Sounds packs.
+
+```bash
+python3 -m clean_the_play.full_to_mp3 --quartet list          # print the presets
+python3 -m clean_the_play.full_to_mp3 SONG --quartet satb-sax # one song, one preset
+python3 -m clean_the_play.full_to_mp3 --quartet auto          # each song's own family, from quartet_assignment.csv
+```
+
+A preset is a list of slots from highest to lowest, taken from SATB, SSAA and TTBB instrument cheat sheets:
+
+| Preset | Slots, high to low |
+|---|---|
+| `satb-sax` | soprano, alto, tenor, baritone sax |
+| `satb-strings` | violin, viola, cello, double bass |
+| `satb-orchestral` | violin, English horn, euphonium, bassoon |
+| `ssaa-woodwind` | flute, oboe, English horn, bassoon |
+| `ssaa-strings` | violin, violin 2, violas, cello |
+| `ssaa-sax-brass` | soprano, alto, tenor sax, euphonium |
+| `ttbb-brass` | euphonium, euphonium, trumpet, trumpet, bass trombone |
+| `ttbb-chamber` | viola, violas, bassoon, cello |
+| `ttbb-sax` | alto, tenor, tenor, baritone sax |
+
+In `ttbb-brass` the euphoniums come first, and the trumpets only take a line the euphonium can't reach.
+
+**Family shortcuts.** `sax` is `satb-sax`, falling back to `ssaa-sax-brass` (a euphonium for the baritone) if notes are out of range.
+`winds` is `ssaa-woodwind`, `strings` is `satb-strings`, and `brass` is `ttbb-brass`. When a shortcut has more than one candidate, the
+first preset that fits every note wins, or the one with the fewest out-of-range notes if none does.
+
+**How instruments are picked.** Each instrument has a range table in concert pitch. The lines choose in order, benchmark first, then
+Common, then Rare, and each takes the highest unused slot that can play all of its notes. Only Rare may drop an octave to fit. A line
+that fits nowhere takes the free slot with the fewest notes out of range, and the printout says so. A quartet has more slots than
+lines, so some go unused.
+
+**Auto mode.** `--quartet auto` reads `quartet_assignment.csv` (columns `song`, `family`, `quartet`, `notes_out_of_range`,
+`total_notes`, `reason`) and skips songs with no family listed. Output is `<song> full <quartet>.mp3`, or `<song> full.mp3` in the default
+and auto modes. A full render is slow, so run it under `caffeinate` for a long batch.
 
 ## Configuration
 
