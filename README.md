@@ -8,22 +8,22 @@ I'm a musician, and none of the transcription tools I tried would work for me, s
 
 ## The problem
 
-When you play an improvised piece on a MIDI keyboard, the performance is full of things a transcriber can't tell apart from the
-music: wrong notes, restarts, hesitations, drifting tempo, and a left hand that is different every time. Tools that transcribe from
-the MIDI alone have to guess which notes count and where the beats are, and they guess badly.
+Play an improvised piece on a MIDI keyboard and the performance is full of things a transcriber can't tell apart from the music:
+wrong notes, restarts, hesitations, drifting tempo, a left hand that's different every time. Tools that work from the MIDI alone
+have to guess which notes count and where the beats are, and they guess badly.
 
-Clean the Play doesn't guess from the performance alone. You give it a **benchmark**: the clean melody of the song as a score. The
-performance is aligned to that melody, so every melody note has a place in a known bar, and what you played around it, wrong notes
-and all, is written down against that frame instead of being cleaned up or lost.
+Clean the Play doesn't guess. You give it a **benchmark**, the clean melody of the song as a score, and the performance is aligned
+to it. Every melody note gets a place in a known bar, and everything you played around it, wrong notes and all, is written down
+against that frame instead of being cleaned up or lost.
 
 ## What you get
 
-- **A stacked score per play.** The benchmark once, then one staff per take, bar for bar underneath. A bar a take didn't play is a
+- **A stacked score per play.** The benchmark on top, then one staff per take underneath, bar for bar. A bar a take didn't play is a
   rest. Restarts and pauses split a play into separate takes.
 - **A deduplicated score per play.** The notes the takes agree on are written once (*Common*); everything else is kept apart
   (*Unique*).
-- **A combined score per song** from every play you made of it: *Common*, *Rare* and *Unique* staves, with the Rare staff written out
-  as a real part, plus a spreadsheet tally per song.
+- **A combined score per song** from every play: *Common*, *Rare* and *Unique* staves, with the Rare staff written out as a real
+  part, plus a spreadsheet tally.
 - **Audio** of the combined score with Muse Sounds instruments (optional, needs MuseScore 4).
 - **A report** of how each bar was read, including the wrong notes it found.
 
@@ -53,20 +53,19 @@ ctp-full-takes greensleeves         # combine them into one score
 ```
 
 For your own songs, put the benchmark (`<song>_benchmark.mscz` or `.mxl`) in the benchmarks folder and the MIDI takes
-(`<song>_play.mid`, `<song>_play2.mid`, ...) in the to-be-processed folder, and run the same commands. The benchmark must be
-**unrolled**: repeats, endings and D.C./D.S./Coda jumps are refused, so write them out first.
+(`<song>_play.mid`, `<song>_play2.mid`, ...) in the to-be-processed folder, then run the same commands. The benchmark has to be
+**unrolled**. Repeats, endings and D.C./D.S./Coda jumps are refused, so write them out first.
 
 ## How a performance is read
 
-- Each benchmark note is looked for in the performance as a chord whose top note matches it, and that chord is placed at the note's
-  exact beat. Bass and inner notes struck just before it join the chord.
-- A run of three or more very high notes (MIDI 96 and up) is a **take marker**: "starting over". It is never written. Silence of
-  more than four seconds also starts a new take.
-- A bar is *skipped* and labeled when too few of its melody notes were found, when its timing is too far from a steady tempo, or
-  when the extra notes can't be placed. The report says why for each bar.
+- Each benchmark note is found in the performance as a chord whose top note matches it, and the chord goes at the note's exact
+  beat. Bass and inner notes struck just before it join the chord.
+- Three or more very high notes in a row (MIDI 96 and up) are a **take marker**, "starting over." They're never written. Silence
+  of more than four seconds also starts a new take.
+- A bar is *skipped* and labeled when too few of its melody notes were found, its timing is too far from a steady tempo, or the
+  extra notes can't be placed. The report says why.
 - A take that comes back to bars it already played goes on a shared `Scrap` staff; a stretch shorter than six bars is only logged.
-- The takes are compared with the benchmark and never with each other, except later, when you build the deduplicated and combined
-  scores.
+- Takes are only ever compared with the benchmark, not each other, until you build the deduplicated and combined scores.
 
 ## The scripts
 
@@ -89,8 +88,8 @@ Each module's docstring lists its options; run any of them as `python3 -m clean_
 
 ## Configuration
 
-Nothing is tied to one machine. Each setting is read from an environment variable, then from
-`~/.config/clean-the-play/config.toml`, then from a default.
+Nothing is tied to one machine. Each setting comes from an environment variable, then
+`~/.config/clean-the-play/config.toml`, then a default.
 
 | Setting | Environment variable | Config key | Default |
 |---|---|---|---|
