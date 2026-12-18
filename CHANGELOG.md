@@ -1,6 +1,11 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (dedupe_takes follows the benchmark's notes)
+### Changed
+- `dedupe_takes.py` (also used by `run.py` for every `dedup.mxl`): the Common staff gets the same `bench_notation` rules as the full files (held to the benchmark note's length, written with its splits and ties). Unique staves are untouched. `--no-bench-notation` skips it. All 254 dedups regenerated (`_dedupe_takes/_archive_before_bench_match/` holds the old ones; i-cant-make-you-love-me 261105 still has no takes to dedupe, as before); checked: no note lost, bar lengths and ties fine, no other staff changed.
+- The raw stacked transcripts (`transcribe.py`) have no Common staff to match, so they are unchanged.
+
 ## 2026-12-17 (Common and Rare follow the benchmark's notes)
 ### Added
 - `bench_notation.py`, called by `full_takes.py` after the Rare fill; applies to Common and every Rare staff. A note (chord plus ties) that starts exactly when a benchmark note (plus ties) starts: (1) is held to the end of the benchmark note when that is longer, through the rests after it and tied over barlines, stopping at the staff's next note (never cut, moved or changed); (2) when both end together, is split into the benchmark's pieces (dotted half tied to a quarter, eighth tied to a quarter, ...) instead of the default quarter + half + quarter splits. Triplet-length benchmark notes are skipped. `--no-bench-notation` turns it off. Same rules as the hand fix of `as-if-we-never-said-goodbye full.mscz`; the script's output for that song matches the hand-fixed score note for note in both staves.

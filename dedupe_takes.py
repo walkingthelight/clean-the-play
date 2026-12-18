@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deduplicate the takes of a stacked transcription into a Common staff and a Unique staff.
 
-Usage: python3 dedupe_takes.py STACK.mxl|STACK.mscz [--out DIR]      (default: next to the input, "<stem> dedup.mxl")
+Usage: python3 dedupe_takes.py STACK.mxl|STACK.mscz [--out DIR] [--no-bench-notation]      (default: next to the input, "<stem> dedup.mxl")
        python3 dedupe_takes.py --all [--out DIR]    redo every transcript in _transcripts and _transcripts/_best into DIR (default _dedupe_takes)
 
 Input: a stacked file (see README, "Output layout"): the benchmark as the first part, then every other part (or every staff of a
@@ -18,6 +18,9 @@ Output: three kinds of part, all bar for bar with the benchmark.
     a chord of their own so the mark is only on them). No other labels are written.
   * The benchmark rule is hard: where the benchmark has a melody note, the top agreed note at that onset must have its pitch class,
     or it is moved to the Unique staff even if every take played it.
+
+The Common staff then holds each note as long as the benchmark's note that starts with it and uses the benchmark's note splits and ties
+(bench_notation.py; --no-bench-notation skips it). The agreed-note counts are the votes and do not change.
 
 Octaves are folded: a note is its pitch class, and every note is written at its sounding pitch at or just below the benchmark note that
 sounds at that onset (so the melody stays on top), so C3 and C4 played at the same moment are one vote for C. The one exception is a take that itself
@@ -324,7 +327,7 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
     return part
 
 
-def build(root, bench_part, measures, flat, info, takes, title):
+def build(root, bench_part, measures, flat, info, takes, title, bench_match=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
@@ -356,12 +359,17 @@ def build(root, bench_part, measures, flat, info, takes, title):
     bp = copy.deepcopy(bench_part)
     bp.set('id', 'P1')
     sc.append(bp)
-    sc.append(staff_part('P2', [common], measures, bar_starts, bar_lens, spell))
+    common_part = staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
+    held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
+    if bench_match:
+        import bench_notation
+        held = bench_notation.match(bp, common_part, bar_starts, bar_lens)
+    sc.append(common_part)
     for k in range(n_staves):
         vs = [[dict(c, pitches=c['pitches']) for c in lane] for lane in lanes[k * VOICES_PER_STAFF:(k + 1) * VOICES_PER_STAFF]] or [[]]
         sc.append(staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell))
     stats.update(takes=len(takes), common_chords=len(common), unique_notes=len(unique), unique_staves=n_staves,
-                 voices=len(lanes))
+                 voices=len(lanes), bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'])
     return sc, stats
 
 
@@ -380,15 +388,15 @@ def write_mxl(sc, path):
             z.write(x, f"{stem}.musicxml")
 
 
-def dedupe(src, out_dir=None):
+def dedupe(src, out_dir=None, bench_match=True):
     """Read a stacked file (.mxl, or .mscz converted first), write "<stem> dedup.mxl" (next to it, or in out_dir).
     Returns (output path, stats)."""
     import bench_convert
     return dedupe_mxl(bench_convert.resolve([src])[src], out_dir, name=os.path.splitext(os.path.basename(src))[0],
-                      default_dir=os.path.dirname(os.path.abspath(src)))
+                      default_dir=os.path.dirname(os.path.abspath(src)), bench_match=bench_match)
 
 
-def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None):
+def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None, bench_match=True):
     src = name or os.path.splitext(os.path.basename(readable))[0]
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(readable) as z:
@@ -404,7 +412,7 @@ def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None):
             raise SystemExit("no takes found: the file needs the benchmark as the first part and at least one take after it")
         stem = src
         title = root.findtext('work/work-title') or stem
-        sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)")
+        sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)", bench_match)
     out = os.path.join(out_dir or default_dir or os.path.dirname(os.path.abspath(readable)), f"{stem} dedup.mxl")
     write_mxl(sc, out)
     return out, stats
@@ -413,6 +421,9 @@ def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None):
 def main():
     args = sys.argv[1:]
     out_dir = None
+    bench_match = '--no-bench-notation' not in args
+    if not bench_match:
+        args.remove('--no-bench-notation')
     if '--out' in args:
         k = args.index('--out')
         out_dir = args[k + 1] if k + 1 < len(args) else sys.exit("--out needs a folder")
@@ -430,7 +441,7 @@ def main():
         bad = []
         for f in files:
             try:
-                dedupe_mxl(f, out_dir, name=os.path.splitext(os.path.basename(f))[0])
+                dedupe_mxl(f, out_dir, name=os.path.splitext(os.path.basename(f))[0], bench_match=bench_match)
             except (SystemExit, Exception) as e:     # one bad file never stops the rest
                 bad.append((os.path.basename(f), str(e)))
         print(f"{len(files) - len(bad)} of {len(files)} dedups written to {out_dir}")
@@ -440,9 +451,11 @@ def main():
     if len(args) != 1:
         sys.exit(__doc__.split('\n\n')[0])
     os.makedirs(out_dir, exist_ok=True) if out_dir else None
-    out, st = dedupe(os.path.abspath(args[0]), out_dir)
+    out, st = dedupe(os.path.abspath(args[0]), out_dir, bench_match)
     print(f"{out}\n  {st['takes']} takes; {st['common_chords']} common chords; {st['unique_notes']} unique notes on "
-          f"{st['unique_staves']} staff/staves ({st['voices']} voices); {st['moved_not_score']} agreed-but-not-the-score note(s) moved to unique")
+          f"{st['unique_staves']} staff/staves ({st['voices']} voices); {st['moved_not_score']} agreed-but-not-the-score note(s) moved to unique; "
+          f"Common vs the melody: {st['bench_held']} notes held to its length ({st['bench_hold_stopped']} stopped at the next note), "
+          f"{st['bench_resplit']} written with its splits")
 
 
 if __name__ == '__main__':

@@ -99,5 +99,13 @@ class Notation(unittest.TestCase):
         self.assertEqual(notes[0].findtext('duration'), '16')
 
 
+class DedupeBuild(unittest.TestCase):
+    def test_dedupe_build_reports_the_benchmark_match(self):
+        import dedupe_takes as dt
+        import inspect
+        self.assertIn('bench_match', inspect.signature(dt.build).parameters)
+        self.assertIn('bench_match', inspect.signature(dt.dedupe_mxl).parameters)
+
+
 if __name__ == '__main__':
     unittest.main()
