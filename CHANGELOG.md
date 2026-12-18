@@ -1,6 +1,12 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (clef fit: no ledger-line staves)
+### Added
+- `bench_notation.fit_clef`, run on the Common / Rare / Unique staves by `full_takes.py` and `dedupe_takes.py`: a staff that has a note on the 3rd ledger line or beyond in 20% or more of its bars gets a treble clef with 8vb (or 8va for high staves) instead of the plain treble, whichever leaves the fewest such bars; a staff below the 20% keeps the plain clef (a few low bars keep their ledger lines). Only the clef changes; every pitch is untouched (checked: 149 full staves and 515 dedup staves identical apart from the clef). `--no-clef-fit` skips it. The benchmark's own clef is never touched (cant-help-falling-in-love's benchmark is 8vb, and its Common, Rare and Unique staves were plain treble with 3 to 6 ledger lines in 88-94% of the bars). Tests: ClefFit in `tests/test_bench_notation.py` (110 total).
+### Changed
+- All 48 full files and 254 dedups regenerated (old ones in `_archive_before_clef_fit/`): 33 full staves in 16 songs and 68 dedup staves in 56 files now use the 8vb clef.
+
 ## 2026-12-17 (Unique staves follow the benchmark's notes too)
 ### Changed
 - `bench_notation` now also runs on the Unique staves, in `full_takes.py` and `dedupe_takes.py` (voice 1 of each staff; a Unique note that starts with a benchmark note is held to its length and written with its splits). Labels ("opt.") inside voice 1 are kept. Regenerated all 48 full files and 254 dedups (old ones in `_archive_before_unique_match/` next to them); checked: no note lost, bar lengths and ties fine, label counts unchanged. The MP3s are unaffected (the Unique staff is muted).

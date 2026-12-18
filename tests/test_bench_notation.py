@@ -115,5 +115,44 @@ class DedupeBuild(unittest.TestCase):
         self.assertIn('bench_match', inspect.signature(dt.dedupe_mxl).parameters)
 
 
+class ClefFit(unittest.TestCase):
+    @staticmethod
+    def staff(bars):
+        """bars: list of lists of 'C3' style pitches (one bar each)."""
+        p = ET.Element('part')
+        for i, notes in enumerate(bars):
+            m = ET.SubElement(p, 'measure')
+            if i == 0:
+                at = ET.SubElement(m, 'attributes')
+                c = ET.SubElement(at, 'clef')
+                ET.SubElement(c, 'sign').text = 'G'
+                ET.SubElement(c, 'line').text = '2'
+            for nt in notes:
+                n = ET.SubElement(m, 'note')
+                pe = ET.SubElement(n, 'pitch')
+                ET.SubElement(pe, 'step').text = nt[0]
+                ET.SubElement(pe, 'octave').text = nt[1:]
+        return p
+
+    def test_a_few_low_bars_keep_the_plain_clef(self):
+        p = self.staff([['C3']] + [['E4']] * 9)               # 1 of 10 bars needs 4 ledger lines
+        self.assertEqual(B.fit_clef(p), 0)
+        self.assertIsNone(p.find('.//clef-octave-change'))
+
+    def test_many_low_bars_get_the_8vb_clef(self):
+        p = self.staff([['C3']] * 3 + [['E4']] * 7)           # 30% of the bars
+        self.assertEqual(B.fit_clef(p), -1)
+        self.assertEqual(p.findtext('.//clef-octave-change'), '-1')
+
+    def test_many_high_bars_get_the_8va_clef(self):
+        p = self.staff([['E6']] * 4 + [['C5']] * 6)
+        self.assertEqual(B.fit_clef(p), 1)
+        self.assertEqual(p.findtext('.//clef-octave-change'), '1')
+
+    def test_a_wide_staff_takes_the_clef_with_the_fewest_heavy_bars(self):
+        p = self.staff([['C3']] * 5 + [['E6']] * 3 + [['C5']] * 2)   # 8vb: 3 heavy bars, plain: 8, 8va: 5
+        self.assertEqual(B.fit_clef(p), -1)
+
+
 if __name__ == '__main__':
     unittest.main()

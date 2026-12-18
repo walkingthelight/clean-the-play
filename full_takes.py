@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Combine the takes of EVERY play of a song into one file with Common, Rare and Unique staves.
 
-Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation]
+Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit]
        python3 full_takes.py --all  [--out DIR] ...
        python3 full_takes.py --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
 SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mxl" in DIR
@@ -22,7 +22,8 @@ once); 0 = exact onsets only. Unique notes keep their own onset.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
 Rare reads like an instrument part: Common plus the Rare notes. Each visible rest in the first Rare staff is replaced by Common's notes
 and rests over the same time when that fits whole (see fill_rare: nothing in Rare is cut, moved or changed). --no-rare-fill leaves the Rare
-staff as voted. Then Common, Rare and Unique hold their notes as long as the benchmark's and are written with the benchmark's note splits and
+staff as voted. A Common / Rare / Unique staff that needs 3+ ledger lines in 20% or more of its bars gets a treble clef with 8vb (or 8va) so
+the notes sit on the staff (pitches unchanged; bench_notation.fit_clef; --no-clef-fit skips it). Then Common, Rare and Unique hold their notes as long as the benchmark's and are written with the benchmark's note splits and
 ties (bench_notation.py); --no-bench-notation skips that. The Common / Rare / Unique counts (and the tally) are the votes, not the filled staff.
 
 Project: Clean the Play
@@ -258,7 +259,7 @@ def fill_rare(common_part, rare_part):
     return stats
 
 
-def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True):
+def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
@@ -295,7 +296,11 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     sc.append(common_part)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
 
+    clefs = {}
+
     def match(p):
+        if clef_fit:
+            clefs[p.get('id')] = bench_notation.fit_clef(p)
         if bench_match:
             for k_, v_ in bench_notation.match(bp, p, bar_starts, bar_lens).items():
                 held[k_] += v_
@@ -313,13 +318,14 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     stats.update(takes=len(takes), common_chords=len(common), rare_notes=len(rare), unique_notes=len(unique),
                  rare_staves=r_n, unique_staves=u_n)
     match(common_part)
+    stats['clefs'] = clefs
     stats.update(bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'], bench_skipped=held['skipped'])
     if fill:
         stats.update(rare_rests=fill['rests'], rare_rests_filled=fill['filled'], rare_filled_notes=fill['notes'])
     return sc, stats
 
 
-def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True):
+def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True):
     first = None
     takes = []
     for f in files:
@@ -334,7 +340,7 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=Tru
         takes += [(f"{tag} {lab}", f"{tag} {nm}", ev) for lab, nm, ev in tk]
     root, part, measures, flat, info, _ = first
     title = f"{root.findtext('work/work-title') or song} (full takes)"
-    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match)
+    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{song} full.mxl")
     dt.write_mxl(sc, out)
@@ -416,6 +422,12 @@ def write_tally(path, common_at, rare_at, tol, fold=True):
     wb.save(path)
 
 
+def clef_note(clefs):
+    """'; clefs: P2 8vb, P3 8vb' for the staves that got a changed clef, else ''."""
+    ch = [f"{k} {'8vb' if v < 0 else '8va'}" for k, v in clefs.items() if v]
+    return f"; clefs: {', '.join(ch)}" if ch else ''
+
+
 def main():
     args = sys.argv[1:]
     opts = {'--out': str(paths.CLEAN_THE_PLAY_FULL_TAKES), '--common': '0.5', '--rare': '0.2', '--tol': '1', '--octaves': 'fold'}
@@ -437,6 +449,9 @@ def main():
     bench_match = '--no-bench-notation' not in args
     if not bench_match:
         args.remove('--no-bench-notation')
+    clef_fit = '--no-clef-fit' not in args
+    if not clef_fit:
+        args.remove('--no-clef-fit')
     allflag = '--all' in args
     if allflag:
         args.remove('--all')
@@ -449,7 +464,7 @@ def main():
         if s not in found:
             sys.exit(f"no transcripts for {s!r}; songs: {', '.join(sorted(found))}")
         try:
-            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', rare_fill, bench_match)
+            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', rare_fill, bench_match, clef_fit)
         except SystemExit as e:                 # one song that cannot be combined never stops an --all run
             if not allflag:
                 raise
@@ -462,7 +477,8 @@ def main():
               + (f"; Rare staff: {st['rare_rests_filled']} of {st['rare_rests']} rests filled from Common ({st['rare_filled_notes']} notes)"
                  if 'rare_rests' in st else '')
               + f"; benchmark match: {st['bench_held']} held to the melody's length ({st['bench_hold_stopped']} stopped at the next note), "
-                f"{st['bench_resplit']} written with the melody's splits")
+                f"{st['bench_resplit']} written with the melody's splits"
+                + clef_note(st['clefs']))
 
     if skipped:
         print(f"\n{len(skipped)} song(s) skipped: {', '.join(skipped)}")

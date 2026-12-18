@@ -255,3 +255,41 @@ def match(bench, part, bar_starts, bar_lens):
         for group, drop, pieces, left in plans:
             _replace(part, bar_starts, bar_lens, group, drop, pieces, left)
     return stats
+
+
+EXTENSIVE_LEDGER = 3          # a note on or beyond the 3rd ledger line is "extensive"
+EXTENSIVE_SHARE = 0.20        # clef is changed when at least this share of the bars has such a note
+_STEP = {'C': 0, 'D': 1, 'E': 2, 'F': 3, 'G': 4, 'A': 5, 'B': 6}
+
+
+def _ledgers(pos):
+    """Ledger lines a note needs on a treble staff; pos = diatonic steps above C4 as written (E4 = 2 is the bottom line, F5 = 10 the top)."""
+    if pos >= 12:
+        return (pos - 12) // 2 + 1
+    if pos <= 0:
+        return (0 - pos) // 2 + 1
+    return 0
+
+
+def fit_clef(part):
+    """Pick the treble clef for a staff so it avoids ledger lines: plain, 8vb (written an octave up) or 8va (an octave down).
+    The clef only changes how the staff is written; the notes' pitches are untouched. A staff keeps the plain clef when fewer than
+    EXTENSIVE_SHARE of its bars have a note on EXTENSIVE_LEDGER or more ledger lines; otherwise it takes the clef with the fewest such
+    bars (ties go to plain, then 8vb). Edits the first <clef> in place; returns the clef octave change used (0, -1 or 1)."""
+    bars = part.findall('measure')
+    pos = [[_STEP[n.findtext('pitch/step')] + 7 * (int(n.findtext('pitch/octave')) - 4) for n in m.findall('note') if n.find('pitch') is not None]
+           for m in bars]
+
+    def heavy(shift):                                        # shift in octaves of the written position: 8vb writes notes 1 octave up
+        return sum(1 for ps in pos if any(_ledgers(p + 7 * shift) >= EXTENSIVE_LEDGER for p in ps))
+    if not bars or heavy(0) < EXTENSIVE_SHARE * len(bars):
+        return 0
+    shift = min((0, 1, -1), key=lambda s: (heavy(s), s != 0, s < 0))      # written position shift: 1 = 8vb clef, -1 = 8va clef
+    clef = part.find('.//clef')
+    if clef is None:
+        return 0
+    for x in clef.findall('clef-octave-change'):
+        clef.remove(x)
+    if shift:
+        ET.SubElement(clef, 'clef-octave-change').text = str(-shift)
+    return -shift
