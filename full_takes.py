@@ -22,7 +22,7 @@ once); 0 = exact onsets only. Unique notes keep their own onset.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
 Rare reads like an instrument part: Common plus the Rare notes. Each visible rest in the first Rare staff is replaced by Common's notes
 and rests over the same time when that fits whole (see fill_rare: nothing in Rare is cut, moved or changed). --no-rare-fill leaves the Rare
-staff as voted. Then Common and Rare hold their notes as long as the benchmark's and are written with the benchmark's note splits and
+staff as voted. Then Common, Rare and Unique hold their notes as long as the benchmark's and are written with the benchmark's note splits and
 ties (bench_notation.py); --no-bench-notation skips that. The Common / Rare / Unique counts (and the tally) are the votes, not the filled staff.
 
 Project: Clean the Play
@@ -307,8 +307,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
             part = dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell)
             if rare_fill and pid == 3:                        # only the first Rare staff is filled from Common
                 fill = fill_rare(common_part, part)
-            if lanes is r_lanes:
-                match(part)
+            match(part)
             sc.append(part)
             pid += 1
     stats.update(takes=len(takes), common_chords=len(common), rare_notes=len(rare), unique_notes=len(unique),

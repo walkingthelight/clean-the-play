@@ -98,6 +98,14 @@ class Notation(unittest.TestCase):
         self.assertEqual(notes[1].findtext('pitch/alter'), '-1')
         self.assertEqual(notes[0].findtext('duration'), '16')
 
+    def test_labels_between_voice_1_notes_are_kept(self):
+        bench = part([[('n', 16, 'C5')], [('r', 16)], [('r', 16)]])
+        com = part([[('n', 4, 'C4'), ('r', 4), ('n', 8, 'E4')], [('r', 16)], [('r', 16)]])
+        m = com.findall('measure')[0]
+        m.insert(3, ET.fromstring('<direction><direction-type><words>opt.</words></direction-type></direction>'))   # before the E4
+        B.match(bench, com, STARTS, LENS)
+        self.assertEqual([c.tag for c in com.findall('measure')[0]], ['attributes', 'note', 'direction', 'note'])
+
 
 class DedupeBuild(unittest.TestCase):
     def test_dedupe_build_reports_the_benchmark_match(self):

@@ -19,7 +19,7 @@ Output: three kinds of part, all bar for bar with the benchmark.
   * The benchmark rule is hard: where the benchmark has a melody note, the top agreed note at that onset must have its pitch class,
     or it is moved to the Unique staff even if every take played it.
 
-The Common staff then holds each note as long as the benchmark's note that starts with it and uses the benchmark's note splits and ties
+The Common and Unique staves then hold each note as long as the benchmark's note that starts with it and uses the benchmark's note splits and ties
 (bench_notation.py; --no-bench-notation skips it). The agreed-note counts are the votes and do not change.
 
 Octaves are folded: a note is its pitch class, and every note is written at its sounding pitch at or just below the benchmark note that
@@ -367,7 +367,11 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     sc.append(common_part)
     for k in range(n_staves):
         vs = [[dict(c, pitches=c['pitches']) for c in lane] for lane in lanes[k * VOICES_PER_STAFF:(k + 1) * VOICES_PER_STAFF]] or [[]]
-        sc.append(staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell))
+        up = staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell)
+        if bench_match:
+            for k_, v_ in bench_notation.match(bp, up, bar_starts, bar_lens).items():
+                held[k_] += v_
+        sc.append(up)
     stats.update(takes=len(takes), common_chords=len(common), unique_notes=len(unique), unique_staves=n_staves,
                  voices=len(lanes), bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'])
     return sc, stats

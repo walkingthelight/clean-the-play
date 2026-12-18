@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (Unique staves follow the benchmark's notes too)
+### Changed
+- `bench_notation` now also runs on the Unique staves, in `full_takes.py` and `dedupe_takes.py` (voice 1 of each staff; a Unique note that starts with a benchmark note is held to its length and written with its splits). Labels ("opt.") inside voice 1 are kept. Regenerated all 48 full files and 254 dedups (old ones in `_archive_before_unique_match/` next to them); checked: no note lost, bar lengths and ties fine, label counts unchanged. The MP3s are unaffected (the Unique staff is muted).
+
 ## 2026-12-17 (dedupe_takes follows the benchmark's notes)
 ### Changed
 - `dedupe_takes.py` (also used by `run.py` for every `dedup.mxl`): the Common staff gets the same `bench_notation` rules as the full files (held to the benchmark note's length, written with its splits and ties). Unique staves are untouched. `--no-bench-notation` skips it. All 254 dedups regenerated (`_dedupe_takes/_archive_before_bench_match/` holds the old ones; i-cant-make-you-love-me 261105 still has no takes to dedupe, as before); checked: no note lost, bar lengths and ties fine, no other staff changed.
