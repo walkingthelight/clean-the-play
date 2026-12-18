@@ -1,6 +1,6 @@
 """Processing log for Clean the Play: which play files have been transcribed, when, against which benchmark.
 
-The log is one Markdown table (readable by Carlos, parsed by the runner). A play counts as processed when
+The log is one Markdown table (readable by a person, parsed by the runner). A play counts as processed when
 a row has the same file name and the same content hash; a play whose name is in the log but whose content
 changed is treated as new. Delete a row (by hand) to have that play run again.
 
@@ -10,13 +10,9 @@ _play suffix are ignored, so 'Long,-long-time.mid' pairs with long_long_time_ben
 '<song name> <YYMMDD>.mid' (the play's creation date).
 
 Matches: a run may instead be driven by a matches file, {play file: benchmark file}, made before the run by a person (or by
-Claude, who decides which pairs are high confidence and leaves the rest out). Then file names need not follow the
+an assistant that decides which pairs are high confidence and leaves the rest out). Then file names need not follow the
 <song>_play / <song>_benchmark convention. read_matches checks the file and refuses the whole run if anything in it is wrong;
 suggest ranks benchmarks for each play to help whoever writes the matches.
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only
 """
 import datetime
 import difflib

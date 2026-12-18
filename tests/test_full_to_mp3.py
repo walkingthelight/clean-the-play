@@ -3,8 +3,8 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import full_to_mp3 as F  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from clean_the_play import full_to_mp3 as F
 
 SAX = ['soprano', 'alto', 'tenor', 'baritone']
 

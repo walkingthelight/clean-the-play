@@ -1,8 +1,5 @@
 """Read a live MIDI file into (on_s, off_s, pitch, velocity) notes in absolute seconds.
 
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: pip: mido
 """
 import mido
 NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']

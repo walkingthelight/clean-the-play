@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Folder-driven runner.
 
-Usage: python3 run.py [FOLDER]                  (default: paths.CLEAN_THE_PLAY)
-       python3 run.py --batch [FOLDER] [--out OUT] [--reports DIR]
+Usage: python3 -m clean_the_play.run [FOLDER]                  (default: paths.CLEAN_THE_PLAY)
+       python3 -m clean_the_play.run --batch [FOLDER] [--out OUT] [--reports DIR]
           (defaults: FOLDER paths.CLEAN_THE_PLAY_BATCH; OUT paths.CLEAN_THE_PLAY_PROJECT; DIR paths.CLEAN_THE_PLAY_REPORTS,
            or OUT when --out is given)
 
-Pending (the normal way): python3 run.py --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--dedupes DIR] [--reports DIR] [--archive DIR] [--log FILE]
-       python3 run.py --suggest [PLAYS [BENCHMARKS]]
+Pending (the normal way): python3 -m clean_the_play.run --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--dedupes DIR] [--reports DIR] [--archive DIR] [--log FILE]
+       python3 -m clean_the_play.run --suggest [PLAYS [BENCHMARKS]]
   With --matches FILE (a JSON {play file: benchmark file}, made before the run: paths.CLEAN_THE_PLAY_MATCHES), only the plays
   listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
@@ -53,16 +53,14 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import paths  # noqa: E402
-from align_lib import parse_score  # noqa: E402
-import bench_convert  # noqa: E402
-from transcribe import analyse_file, assign_staves, build_instances, build_stack_score, write_xml  # noqa: E402
-from extend_notes import process_score as extend_chords  # noqa: E402
-import dedupe_takes  # noqa: E402
-from report import make_report, quality  # noqa: E402
-import ledger  # noqa: E402
+from . import paths
+from .align_lib import parse_score
+from . import bench_convert
+from .transcribe import analyse_file, assign_staves, build_instances, build_stack_score, write_xml
+from .extend_notes import process_score as extend_chords
+from . import dedupe_takes
+from .report import make_report, quality
+from . import ledger
 
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
              '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'

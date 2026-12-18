@@ -7,13 +7,14 @@ Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
 Needs: pip: mido (through notes_lib)
 """
-import sys, os, json, math, copy, statistics
+import copy
+import math
+import statistics
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notes_lib import read_notes, nn
-from align_lib import parse_score, make_clusters, align
-from markers import split_takes, split_on_pauses
+from .notes_lib import read_notes, nn
+from .align_lib import make_clusters, align
+from .markers import split_takes, split_on_pauses
 
 # ----------------------------------------------------------------------------- parameters
 LEAD_WINDOW = 0.25        # s: bass/inner note struck this close BEFORE the melody note joins its chord
@@ -270,7 +271,6 @@ def build_instances(A, flat, measures):
         for j in A['free_extras']:
             if not (first_j < j < last_j):
                 nxt = [r for r in runs if r[0] > j]
-                prv = [r for r in runs if r[-1] < j]
         # place every free extra of this run: bar and eighth slot from the time map. An extra that
         # rounds onto the bar line belongs on beat 1 of the next bar, not nowhere.
         placed = {}
@@ -639,7 +639,7 @@ def build_stack_score(measures, staves, title, info):
     ET.SubElement(work, 'work-title').text = title
     ident = ET.SubElement(sc, 'identification')
     enc = ET.SubElement(ident, 'encoding')
-    ET.SubElement(enc, 'software').text = 'Claude (melody-anchored MIDI transcription)'
+    ET.SubElement(enc, 'software').text = 'Clean the Play (melody-anchored MIDI transcription)'
     pl = ET.SubElement(sc, 'part-list')
     inst_name, inst_prog = info.get('instrument') or (None, None)     # part 1 keeps the benchmark's own instrument
     names = [('P1', inst_name or 'Melody (benchmark)', inst_prog or 53)] + [(f"P{k + 2}", s['name'], 1) for k, s in enumerate(staves)]

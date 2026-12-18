@@ -1,15 +1,12 @@
 """Markdown report for one run: one benchmark, any number of MIDI files.
 
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only
 """
 KEYS = {-7: 'C-flat', -6: 'G-flat', -5: 'D-flat', -4: 'A-flat', -3: 'E-flat', -2: 'B-flat', -1: 'F', 0: 'C',
         1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'B', 6: 'F-sharp', 7: 'C-sharp'}
 
 
 def quality(skipped, total):
-    """Skip-rate context (Carlos, 2026-11-07; guidance, not rules): under 10% excellent, up to 20% good,
+    """Skip-rate context (guidance, not rules): under 10% excellent, up to 20% good,
     up to 25% not great but usable, up to 40% shaky, above 40% bad (a loss)."""
     if not total:
         return "no bars"

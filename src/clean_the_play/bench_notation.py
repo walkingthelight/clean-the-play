@@ -19,7 +19,7 @@ import copy
 import xml.etree.ElementTree as ET
 from fractions import Fraction as Fr
 
-from transcribe import TYPE, rest_el
+from .transcribe import TYPE, rest_el
 
 LEGAL = [16, 12, 8, 6, 4, 3, 2, 1]                 # note values in sixteenths that have a plain or dotted symbol
 

@@ -5,7 +5,7 @@ transcription; this script does the same to finished .mxl files, writing correct
 Inputs: every .mxl in the transcripts folder (top level and _best). A transcription whose folder also holds a
 hand-corrected .mscz of the same name is left out. Outputs: copies with the same file names in DIR/_corrected, plus
 extend_notes_report.md there. The originals are never touched. Dry run by default; --apply writes.
-Usage: python3 extend_notes.py [--apply] [--transcripts DIR] [--out DIR]
+Usage: python3 -m clean_the_play.extend_notes [--apply] [--transcripts DIR] [--out DIR]
 
 The rule, bar by bar, for each P2 chord (P1 is the benchmark melody, copied bar for bar in the same file):
   * the chord's top note matches the P1 note that starts at the same beat (same pitch, or the same pitch class an octave away;
@@ -25,13 +25,11 @@ Needs: stdlib only; paths
 """
 import argparse
 import copy
-import re
-import sys
 import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-import paths  # noqa: E402
+from . import paths
 
 STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 EPS = 1e-6

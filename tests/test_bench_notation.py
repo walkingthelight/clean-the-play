@@ -2,12 +2,11 @@
 import sys
 import unittest
 import xml.etree.ElementTree as ET
-from fractions import Fraction as Fr
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import bench_notation as B  # noqa: E402
-from transcribe import TYPE  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from clean_the_play import bench_notation as B
+from clean_the_play.transcribe import TYPE
 
 STARTS, LENS = [0, 16, 32], [16, 16, 16]          # three 4/4 bars in sixteenths
 
@@ -109,7 +108,7 @@ class Notation(unittest.TestCase):
 
 class DedupeBuild(unittest.TestCase):
     def test_dedupe_build_reports_the_benchmark_match(self):
-        import dedupe_takes as dt
+        from clean_the_play import dedupe_takes as dt
         import inspect
         self.assertIn('bench_match', inspect.signature(dt.build).parameters)
         self.assertIn('bench_match', inspect.signature(dt.dedupe_mxl).parameters)

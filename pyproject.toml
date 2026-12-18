@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clean-the-play"
+version = "0.1.0"
+description = "Melody-anchored transcription of live MIDI performances into MusicXML"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["mido>=1.3"]
+
+[project.optional-dependencies]
+tally = ["openpyxl"]
+
+[project.scripts]
+clean-the-play = "clean_the_play.run:main"
+ctp-dedupe = "clean_the_play.dedupe_takes:main"
+ctp-full-takes = "clean_the_play.full_takes:main"
+ctp-full-mp3 = "clean_the_play.full_to_mp3:main"
+ctp-extend-notes = "clean_the_play.extend_notes:main"
+ctp-unroll = "clean_the_play.unroll_benchmark:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Combine the takes of EVERY play of a song into one file with Common, Rare and Unique staves.
 
-Usage: python3 full_takes.py SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit]
-       python3 full_takes.py --all  [--out DIR] ...
-       python3 full_takes.py --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
+Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit]
+       python3 -m clean_the_play.full_takes --all  [--out DIR] ...
+       python3 -m clean_the_play.full_takes --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
 SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mxl" in DIR
 (default paths.CLEAN_THE_PLAY_FULL_TAKES).
 
@@ -41,13 +41,11 @@ import xml.etree.ElementTree as ET
 import zipfile
 import copy
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import paths  # noqa: E402
-import dedupe_takes as dt  # noqa: E402
-import bench_notation  # noqa: E402
-from align_lib import parse_score  # noqa: E402
-from transcribe import make_spell  # noqa: E402
+from . import paths
+from . import dedupe_takes as dt
+from . import bench_notation
+from .align_lib import parse_score
+from .transcribe import make_spell
 
 NAME_RE = re.compile(r'^(?P<song>.+?) (?P<date>\d{6})(?:_(?P<n>\d+))?\.mxl$')
 
@@ -212,7 +210,6 @@ def fill_rare(common_part, rare_part):
     cm, rm = common_part.findall('measure'), rare_part.findall('measure')
     com = [_bar_events(m) for m in cm]
     seq = [(b, e) for b in range(len(com)) for e in com[b]]            # Common's events in time order (single voice)
-    index = {id(e): k for k, (b, e) in enumerate(seq)}
     copied = set()
     plan = []                                                           # (rare measure, rest element, [Common events])
     stats = dict(rests=0, filled=0, notes=0)
@@ -272,7 +269,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     sc.set('version', '4.0')
     ET.SubElement(ET.SubElement(sc, 'work'), 'work-title').text = title
     enc = ET.SubElement(ET.SubElement(sc, 'identification'), 'encoding')
-    ET.SubElement(enc, 'software').text = 'Claude (full takes)'
+    ET.SubElement(enc, 'software').text = 'Clean the Play (full takes)'
     pl = ET.SubElement(sc, 'part-list')
     first_sp = root.find('part-list/score-part')
     if first_sp is not None:

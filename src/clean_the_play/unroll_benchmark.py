@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unroll a MusicXML benchmark: write the bars in the order they are played, with no repeat signs, endings or jumps.
 
-Usage: python3 unroll_benchmark.py FILE.mxl [FILE.mxl ...] [--out DIR]       (default: beside each file, "<stem> v2.mxl")
+Usage: python3 -m clean_the_play.unroll_benchmark FILE.mxl [FILE.mxl ...] [--out DIR]       (default: beside each file, "<stem> v2.mxl")
 
 Clean the Play refuses a benchmark with repeats, volta endings or D.C./D.S./Fine/Coda/Segno marks (align_lib.refuse_if_rolled), so
 a rolled benchmark has to be written out first. This does it for .mxl files and writes a NEW file for checking by eye; the original
@@ -27,9 +27,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-from dedupe_takes import write_mxl  # noqa: E402
+from .dedupe_takes import write_mxl
 
 JUMP_ATTRS = ('dacapo', 'dalsegno', 'tocoda', 'fine', 'segno', 'coda')
 JUMP_WORDS = re.compile(r'^\s*(d\.?\s?[cs]\.?(\s+al\s+\w+)?|fine|to\s+coda|coda|segno|\w+\s+al\s+(coda|fine|segno)|al\s+(coda|fine))\s*\.?\s*$', re.I)
