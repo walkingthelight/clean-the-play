@@ -40,18 +40,14 @@ import os
 import re
 import statistics
 import sys
-import tempfile
-import zipfile
+from bisect import bisect_left, bisect_right
 import xml.etree.ElementTree as ET
 
-from .align_lib import parse_score, BASE
-from .transcribe import (attributes_el, legal_split, make_spell, note_el, rest_el, words_dir)
+from . import bench_notation, mxl_io
+from .align_lib import parse_score
+from .music_core import attributes_el, legal_split, make_spell, midi_of, note_el, rest_el, words_dir
 
 VOICES_PER_STAFF = 4      # MuseScore's limit per staff
-CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
-             '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'
-             '  </rootfiles>\n</container>\n')
-
 
 # ----------------------------------------------------------------------------- reading the takes
 def read_takes(root, measures):
@@ -84,7 +80,7 @@ def read_takes(root, measures):
                     if el.find('rest') is not None or el.find('pitch') is None:
                         continue
                     p = el.find('pitch')
-                    midi = (12 * (int(p.findtext('octave')) + 1) + BASE[p.findtext('step')] + int(p.findtext('alter') or 0))
+                    midi = midi_of(p)
                     ties = {t.get('type') for t in el.findall('tie')}
                     st = int(el.findtext('staff') or 1)
                     raw.setdefault(st, []).append((round((start + on / div) * 4), max(1, round(d * 4 / div)), midi,
@@ -118,18 +114,44 @@ def merge_ties(raw):
 def bench_pitch_at(bench_notes, on):
     """Sounding pitch of the benchmark note at or just before onset `on` (sixteenths); the first note if `on` precedes it.
     bench_notes: [(onset, midi)] sorted by onset."""
-    cur = bench_notes[0][1]
-    for t, m in bench_notes:
-        if t > on:
-            break
-        cur = m
-    return cur
+    return bench_notes[max(bisect_right(bench_notes, on, key=lambda n: n[0]) - 1, 0)][1]
 
 
 def home_pitch(pc, ref):
     """The pitch of pitch class `pc` at or just below `ref` (the benchmark's pitch): the benchmark's own pitch class lands on it and the
     rest sit in the octave under it, so the melody stays the top note."""
     return ref - (ref - pc) % 12
+
+
+def onset_clusters(items, tol):
+    """Greedy clusters of notes by onset. items: [(take index, event)] (events have 'on'). Yields (center, members): the center is the
+    onset that the most takes have a note within `tol` of (ties: the earlier), the members are every note not yet taken within `tol`
+    of it, in their original order; they are then removed and the next center is chosen from what is left. Scores are kept and only
+    the ones a removal can change are recomputed, so this is fast on the full set of a song's takes."""
+    order = sorted(range(len(items)), key=lambda k: items[k][1]['on'])
+    ons = [items[k][1]['on'] for k in order]
+    alive = [True] * len(order)
+
+    def window(c):
+        return bisect_left(ons, c - tol), bisect_right(ons, c + tol)
+
+    def score(c):
+        lo, hi = window(c)
+        return len({items[order[p]][0] for p in range(lo, hi) if alive[p]})
+
+    cand = {c: score(c) for c in set(ons)}
+    while cand:
+        center = max(cand, key=lambda c: (cand[c], -c))
+        lo, hi = window(center)
+        taken = [p for p in range(lo, hi) if alive[p]]
+        for p in taken:
+            alive[p] = False
+        yield center, [items[order[p]] for p in sorted(taken, key=lambda p: order[p])]
+        for c in [c for c in cand if abs(c - center) <= tol]:      # every note at those onsets was just taken
+            del cand[c]
+        for c in cand:
+            if abs(c - center) <= 2 * tol:                          # their windows overlapped the removed notes
+                cand[c] = score(c)
 
 
 def fold_notes(takes, tol, bench_notes):
@@ -142,12 +164,7 @@ def fold_notes(takes, tol, bench_notes):
             by_pc.setdefault(e['pitch'] % 12, []).append((ti, e))
     out = {}
     for pc, items in by_pc.items():
-        left = list(items)
-        while left:
-            center = max(sorted({e['on'] for _, e in left}),
-                         key=lambda c: (len({ti for ti, e in left if abs(e['on'] - c) <= tol}), -c))
-            grab = [(ti, e) for ti, e in left if abs(e['on'] - center) <= tol]
-            left = [x for x in left if abs(x[1]['on'] - center) > tol]
+        for center, grab in onset_clusters(items, tol):
             home = home_pitch(pc, bench_pitch_at(bench_notes, center))
             per_take = {}
             for ti, e in grab:
@@ -358,11 +375,11 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     sc.append(bp)
     common_part = staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
-    from . import bench_notation
+    chains = bench_notation.bench_chains(bp, bar_starts) if bench_match else None
     if clef_fit:
         bench_notation.fit_clef(common_part)
     if bench_match:
-        held = bench_notation.match(bp, common_part, bar_starts, bar_lens)
+        held = bench_notation.match(bp, common_part, bar_starts, bar_lens, chains)
     sc.append(common_part)
     for k in range(n_staves):
         vs = [[dict(c, pitches=c['pitches']) for c in lane] for lane in lanes[k * VOICES_PER_STAFF:(k + 1) * VOICES_PER_STAFF]] or [[]]
@@ -370,7 +387,7 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
         if clef_fit:
             bench_notation.fit_clef(up)
         if bench_match:
-            for k_, v_ in bench_notation.match(bp, up, bar_starts, bar_lens).items():
+            for k_, v_ in bench_notation.match(bp, up, bar_starts, bar_lens, chains).items():
                 held[k_] += v_
         sc.append(up)
     stats.update(takes=len(takes), common_chords=len(common), unique_notes=len(unique), unique_staves=n_staves,
@@ -379,18 +396,8 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
 
 
 def write_mxl(sc, path):
-    stem = os.path.splitext(os.path.basename(path))[0]
-    ET.indent(sc, space='  ')
-    body = ET.tostring(sc, encoding='unicode')
-    hdr = ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
-           '"http://www.musicxml.org/dtds/partwise.dtd">\n')
-    with tempfile.TemporaryDirectory() as tmp:
-        x = os.path.join(tmp, f"{stem}.musicxml")
-        with open(x, 'w', encoding='utf-8') as f:
-            f.write(hdr + body + '\n')
-        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
-            z.writestr('META-INF/container.xml', CONTAINER.format(n=stem))
-            z.write(x, f"{stem}.musicxml")
+    """Write a score element to an .mxl named after the file (see mxl_io). Returns False when the file was already up to date."""
+    return mxl_io.write_mxl(sc, path)
 
 
 def dedupe(src, out_dir=None, bench_match=True, clef_fit=True):
@@ -403,23 +410,23 @@ def dedupe(src, out_dir=None, bench_match=True, clef_fit=True):
 
 def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None, bench_match=True, clef_fit=True):
     src = name or os.path.splitext(os.path.basename(readable))[0]
-    with tempfile.TemporaryDirectory() as tmp:
-        with zipfile.ZipFile(readable) as z:
-            rf = ET.fromstring(z.read('META-INF/container.xml')).find('.//rootfile').get('full-path')
-            xml_path = os.path.join(tmp, 'score.xml')
-            with open(xml_path, 'wb') as f:
-                f.write(z.read(rf))
-        if b'take marker' in open(xml_path, 'rb').read():
-            raise SystemExit("this is the old linear layout (take marker bars); dedupe_takes needs the stacked layout")
-        root, part, measures, flat, fim, info = parse_score(xml_path)
-        takes = read_takes(root, measures)
-        if len(takes) < 1:
-            raise SystemExit("no takes found: the file needs the benchmark as the first part and at least one take after it")
-        stem = src
-        title = root.findtext('work/work-title') or stem
-        sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)", bench_match, clef_fit)
-    out = os.path.join(out_dir or default_dir or os.path.dirname(os.path.abspath(readable)), f"{stem} dedup.mxl")
-    write_mxl(sc, out)
+    raw = mxl_io.read_member(readable)[1]
+    if b'take marker' in raw:
+        raise SystemExit("this is the old linear layout (take marker bars); dedupe_takes needs the stacked layout")
+    return dedupe_score(ET.fromstring(raw), out_dir or default_dir or os.path.dirname(os.path.abspath(readable)), src, bench_match, clef_fit)
+
+
+def dedupe_score(score_root, out_dir, stem, bench_match=True, clef_fit=True):
+    """Write "<stem> dedup.mxl" in out_dir from a stacked score that is already parsed (the root element), so a caller that has just
+    built the score does not have to write it out and read it back. Returns (output path, stats)."""
+    root, part, measures, flat, fim, info = parse_score(score_root)
+    takes = read_takes(root, measures)
+    if len(takes) < 1:
+        raise SystemExit("no takes found: the file needs the benchmark as the first part and at least one take after it")
+    title = root.findtext('work/work-title') or stem
+    sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)", bench_match, clef_fit)
+    out = os.path.join(out_dir, f"{stem} dedup.mxl")
+    stats['unchanged'] = not write_mxl(sc, out)
     return out, stats
 
 
@@ -460,7 +467,7 @@ def main():
         sys.exit(__doc__.split('\n\n')[0])
     os.makedirs(out_dir, exist_ok=True) if out_dir else None
     out, st = dedupe(os.path.abspath(args[0]), out_dir, bench_match, clef_fit)
-    print(f"{out}\n  {st['takes']} takes; {st['common_chords']} common chords; {st['unique_notes']} unique notes on "
+    print(f"{out}{' (unchanged)' if st['unchanged'] else ''}\n  {st['takes']} takes; {st['common_chords']} common chords; {st['unique_notes']} unique notes on "
           f"{st['unique_staves']} staff/staves ({st['voices']} voices); {st['moved_not_score']} agreed-but-not-the-score note(s) moved to unique; "
           f"Common vs the melody: {st['bench_held']} notes held to its length ({st['bench_hold_stopped']} stopped at the next note), "
           f"{st['bench_resplit']} written with its splits")

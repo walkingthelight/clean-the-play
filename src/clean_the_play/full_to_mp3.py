@@ -3,7 +3,9 @@
 
 Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--quartet NAME] [--src DIR] [--out DIR] [--force]
 Default: every "* full.mxl" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
-Existing MP3s are skipped unless --force. The source .mxl files are only read.
+An MP3 is skipped when it exists and is newer than its "full.mxl" (a score rewritten with the same music keeps its date, see
+mxl_io.pack), so only songs whose music changed are rendered again; --force renders them all. Changing a song's family in the
+assignment file does not change its MP3's date: name the song with --force. The source .mxl files are only read.
 
 Two modes
 - Default: the benchmark is a Tenor Sax (Alto when its melody goes above the tenor's range, Soprano above the alto's); Common and Rare
@@ -35,10 +37,9 @@ from pathlib import Path
 
 from . import paths
 from . import musescore as M
+from . import mxl_io
+from .music_core import midi_of
 
-CONT = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
-        '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n  </rootfiles>\n</container>\n')
-STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 DEFAULT_BPM = 80                     # quarter notes per minute for a benchmark with no tempo marking at the start
 
 # key: (label, (lowest, highest) concert MIDI pitch, MusicXML instrument-sound, GM program 1-based, Muse category, Muse name, museUID, playbackSetupData)
@@ -110,7 +111,7 @@ def muse_entry(key):
 
 
 def pitches_of(part):
-    return [12 * (int(pe.findtext('octave')) + 1) + STEP[pe.findtext('step')] + int(pe.findtext('alter') or 0)
+    return [midi_of(pe)
             for n in part.iter('note') for pe in [n.find('pitch')] if pe is not None]
 
 
@@ -168,14 +169,17 @@ def shift_octave(part, octaves):
         o.text = str(int(o.text) + octaves)
 
 
+def is_stale(mxl, mp3):
+    """True when the MP3 is missing, empty, or older than the score it was made from."""
+    return not mp3.exists() or mp3.stat().st_size == 0 or mp3.stat().st_mtime < mxl.stat().st_mtime
+
+
 def prep(src, dst, quartet=None):
     """Write a copy of a full .mxl without its Unique staves, with its instruments set, and quarter = 80 in bar 1 if it has no tempo there.
     Default mode: benchmark a Tenor Sax (Alto above the tenor's range, Soprano above the alto's), Common and Rare left as piano.
     quartet=<name>: instruments from assign(). Returns dict(lo, hi, tempo_added, lines=[(role, key, shift, outside, lo, hi)], keys=[the
     instrument key of each part in score order, or None for the default mode])."""
-    z = zipfile.ZipFile(src)
-    name = next(n for n in z.namelist() if n.endswith('.musicxml'))
-    raw = z.read(name).decode('utf-8')
+    raw = mxl_io.read_member(src)[1].decode('utf-8')
     head = raw[:raw.index('<score-partwise')]
     root = ET.fromstring(raw[raw.index('<score-partwise'):])
     pl = root.find('part-list')
@@ -219,14 +223,7 @@ def prep(src, dst, quartet=None):
         at = m1.find('attributes')
         m1.insert(list(m1).index(at) + 1 if at is not None else 0, d)
     ET.indent(root, space='  ')
-    stem = os.path.splitext(os.path.basename(dst))[0]
-    with tempfile.TemporaryDirectory() as t:
-        x = os.path.join(t, stem + '.musicxml')
-        with open(x, 'w', encoding='utf-8') as f:
-            f.write(head + ET.tostring(root, encoding='unicode') + '\n')
-        with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as o:
-            o.writestr('META-INF/container.xml', CONT.format(n=stem))
-            o.write(x, stem + '.musicxml')
+    mxl_io.pack(dst, os.path.splitext(os.path.basename(dst))[0], head + ET.tostring(root, encoding='unicode') + '\n')
     return dict(lo=lo, hi=hi, tempo_added=not has_tempo, lines=line_info, keys=keys, quartet=quartet)
 
 
@@ -287,8 +284,8 @@ def main():
         files = [f for f in files if f.name[:-len(' full.mxl')] in family_of]
         for u in unsorted:
             print(f"  skipped, no family in the assignment file: {u}")
-    todo = [f for f in files if force or not (out / f"{f.stem}{suffix}.mp3").exists()]
-    print(f"{len(files)} full file(s); {len(todo)} to export; skipped (MP3 exists): {len(files) - len(todo)}")
+    todo = [f for f in files if force or is_stale(f, out / f"{f.stem}{suffix}.mp3")]
+    print(f"{len(files)} full file(s); {len(todo)} to export; skipped (MP3 is newer than its score): {len(files) - len(todo)}")
     if not todo:
         return
     out.mkdir(parents=True, exist_ok=True)

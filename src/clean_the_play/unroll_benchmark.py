@@ -20,9 +20,9 @@ import copy
 import os
 import re
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
 
+from . import mxl_io
 from .dedupe_takes import write_mxl
 
 JUMP_ATTRS = ('dacapo', 'dalsegno', 'tocoda', 'fine', 'segno', 'coda')
@@ -264,9 +264,7 @@ def unroll_part(part, order, sigs):
 
 
 def read_mxl(path):
-    with zipfile.ZipFile(path) as z:
-        rf = ET.fromstring(z.read('META-INF/container.xml')).find('.//rootfile').get('full-path')
-        return ET.fromstring(z.read(rf))
+    return mxl_io.read_root(path)
 
 
 def unroll(src, out_dir=None):
