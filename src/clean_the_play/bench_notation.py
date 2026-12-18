@@ -10,10 +10,6 @@ Two rules, both applied only to a note (a chord, with its ties) that starts exac
      quarter, an eighth tied to a quarter, ...) instead of the default quarter + half + quarter style splits.
 A benchmark note that is not on the sixteenth grid (triplets) is skipped. Notes held past a barline are tied across it. Edits the
 parts in place. Positions are sixteenths from the start of the piece.
-
-Project: Clean the Play
-Status: active
-Needs: stdlib only
 """
 import copy
 import xml.etree.ElementTree as ET

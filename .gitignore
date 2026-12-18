@@ -15,3 +15,7 @@ venv/
 *.egg-info/
 build/
 dist/
+
+# ...except the worked example, which is synthetic and meant to be read
+!examples/**/*.mid
+!examples/**/*.mxl

@@ -2,10 +2,6 @@
 """Melody-anchored transcription of a live MIDI performance into MusicXML.
 
 Library used by run.py (which reads a folder and writes <stem>_transcribed.mxl plus a report).
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: pip: mido (through notes_lib)
 """
 import copy
 import math

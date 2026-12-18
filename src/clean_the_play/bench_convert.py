@@ -8,10 +8,6 @@ only once. The cache name carries a hash of the .mscz, so editing the benchmark 
 again; older conversions of the same file are removed. The source .mscz is only read; nothing is written next to it.
 
 Usage: python3 -m clean_the_play.bench_convert FILE.mscz [FILE.mscz ...]     (convert now and print where the .mxl is; normally run.py does it)
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: MuseScore 4 (/Applications/MuseScore 4.app); paths; stdlib only
 """
 import hashlib
 import json
