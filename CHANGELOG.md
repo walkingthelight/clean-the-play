@@ -1,6 +1,12 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (README rewrite and the Greensleeves example)
+### Added
+- `examples/greensleeves/`: a synthetic worked example. `make_example.py` writes a simplified *Greensleeves* melody (public domain tune, 6/8) as a benchmark and three imperfect MIDI takes (a wrong note, a restart with the take marker, a pause and a stray note); `inputs/` holds them, `outputs/` holds what the real pipeline made from them (stacked, dedup and full scores plus the report), `images/` has three rendered score pages, and its README walks through the run. Tests: `tests/test_example.py` (the generator reproduces the committed inputs byte for byte; the benchmark parses). `.gitignore` lets `examples/` keep its `.mid` and `.mxl` files.
+### Changed
+- README rewritten: what the tool is for, quick start, how a performance is read, the scripts grouped by pipeline stage, configuration. Module docstrings lose the Project / Status / Needs footers.
+
 ## 2026-12-17 (repository cleanup)
 ### Changed
 - The scripts are now a package: `src/clean_the_play/` (install with `pip install -e .`; run a script as `python3 -m clean_the_play.run ...`, or with the console commands `clean-the-play`, `ctp-dedupe`, `ctp-full-takes`, `ctp-full-mp3`, `ctp-extend-notes`, `ctp-unroll`). Imports are relative; the `sys.path` tricks are gone. Tests import the package.

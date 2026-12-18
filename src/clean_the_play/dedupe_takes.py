@@ -33,10 +33,6 @@ use a plain treble clef (no 8vb), so they line up with the benchmark.
 
 Takes are never compared with the benchmark in any other way; Scrap staves count as takes; a file made by the old linear layout
 (take marker bars) is refused.
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only; MuseScore 4 for .mscz input (bench_convert)
 """
 import copy
 import math

@@ -15,10 +15,6 @@ Playback order, as MuseScore plays it:
 The output has the bars renumbered 1..n, the repeat, ending, segno, coda, D.C./D.S./Fine marks removed, ties cut where the order breaks
 a tie, and the key/time signature restated where a jump lands on a bar written under a different one. A report lists the play order and
 warns about anything that needs a look (bar numbers in the report are positions in the file, a pickup counting as bar 1): bars that are never played (an ending no pass reaches), or a D.S./D.C. with no To Coda/Fine.
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only
 """
 import copy
 import os

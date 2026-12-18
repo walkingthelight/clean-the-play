@@ -25,10 +25,6 @@ and rests over the same time when that fits whole (see fill_rare: nothing in Rar
 staff as voted. A Common / Rare / Unique staff that needs 3+ ledger lines in 20% or more of its bars gets a treble clef with 8vb (or 8va) so
 the notes sit on the staff (pitches unchanged; bench_notation.fit_clef; --no-clef-fit skips it). Then Common, Rare and Unique hold their notes as long as the benchmark's and are written with the benchmark's note splits and
 ties (bench_notation.py); --no-bench-notation skips that. The Common / Rare / Unique counts (and the tally) are the votes, not the filled staff.
-
-Project: Clean the Play
-Status: active
-Needs: stdlib only
 """
 import glob
 import math

@@ -18,10 +18,6 @@ Left alone on purpose: a chord whose rest is shorter than the shortfall (other c
 improvisation, not benchmark material); anything involving triplets or other tuplets (a duration that is not a multiple of a
 sixteenth, or a time-modification); tied chords; bars with more than one voice, backup or forward.
 Bar lengths never change.
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only; paths
 """
 import argparse
 import copy

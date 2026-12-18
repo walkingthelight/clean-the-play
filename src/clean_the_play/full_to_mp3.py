@@ -22,10 +22,6 @@ a quarter = 80 tempo added to bar 1 when it has none (the benchmark files themse
 (one MuseScore launch); every part is given its Muse Sound in the .mscz's audiosettings.json (MuseScore's command line otherwise plays
 imports with its built-in soundfont); the .mscz files are exported to MP3 (one launch). Sound ids (museUID) are copied from the user's
 own .mscz scores. Needs MuseScore 4 with the Muse Sounds installed.
-
-Project: Clean the Play
-Status: active
-Needs: MuseScore 4 (/Applications/MuseScore 4.app); stdlib only
 """
 import csv
 import json

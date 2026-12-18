@@ -39,10 +39,6 @@ are archives of finished work and are never read. Writes, into FOLDER:
 Batch: FOLDER holds several sets named <song>_benchmark.mscz (or .mxl) with <song>_play.mid (or <song>_play2.mid, ...).
 Every file must pair up; if anything is unmatched the run stops before processing anything. Each song is run
 on its own; the transcriptions go to OUT, the reports to DIR, nothing is written into FOLDER.
-
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: pip: mido; paths
 """
 import datetime
 import os
