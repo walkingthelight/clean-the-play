@@ -21,24 +21,17 @@ Bar lengths never change.
 """
 import argparse
 import copy
-import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from . import mxl_io
+from .music_core import midi_of
 from . import paths
 
-STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 EPS = 1e-6
 # greedy split for a leftover rest, largest first: (quarters, type, dots)
 REST_SIZES = [(4, 'whole', 0), (3, 'half', 1), (2, 'half', 0), (1.5, 'quarter', 1), (1, 'quarter', 0),
               (0.75, 'eighth', 1), (0.5, 'eighth', 0), (0.375, '16th', 1), (0.25, '16th', 0)]
-DOCTYPE = ('<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
-           '"http://www.musicxml.org/dtds/partwise.dtd">\n')
-
-
-def pitch_of(note):
-    p = note.find('pitch')
-    return 12 * (int(p.findtext('octave')) + 1) + STEP[p.findtext('step')] + int(float(p.findtext('alter') or 0))
 
 
 def is_binary(d):
@@ -48,9 +41,8 @@ def is_binary(d):
 
 def read_score(path):
     """(zip member name, root element) of the score inside an .mxl."""
-    with zipfile.ZipFile(path) as z:
-        name = ET.fromstring(z.read('META-INF/container.xml')).find('.//rootfile').get('full-path')
-        return name, ET.fromstring(z.read(name))
+    name, raw = mxl_io.read_member(path)
+    return name, ET.fromstring(raw)
 
 
 def measure_events(m, div):
@@ -69,12 +61,12 @@ def measure_events(m, div):
         d = int(e.findtext('duration') or 0) / div
         if e.find('chord') is not None and events:
             events[-1]['notes'].append(e)
-            events[-1]['pitches'].append(pitch_of(e))
+            events[-1]['pitches'].append(midi_of(e))
             events[-1]['tup'] |= e.find('time-modification') is not None
             events[-1]['tied'] |= e.find('tie') is not None or e.find('notations/tied') is not None
             continue
         rest = e.find('rest') is not None
-        events.append(dict(on=round(pos, 4), d=d, rest=rest, pitches=[] if rest else [pitch_of(e)], notes=[e],
+        events.append(dict(on=round(pos, 4), d=d, rest=rest, pitches=[] if rest else [midi_of(e)], notes=[e],
                            tup=e.find('time-modification') is not None,
                            tied=e.find('tie') is not None or e.find('notations/tied') is not None))
         pos += d
@@ -182,11 +174,7 @@ def process_score(root):
 
 
 def write_copy(src, root, member, dst):
-    xml = ET.tostring(root, encoding='unicode')
-    data = ('<?xml version="1.0" encoding="UTF-8"?>\n' + DOCTYPE + xml + '\n').encode('utf-8')
-    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            zout.writestr(item, data if item.filename == member else zin.read(item.filename))
+    mxl_io.rewrite_member(src, dst, member, mxl_io.score_text(root, indent=False).encode('utf-8'))
 
 
 def candidates(folder):

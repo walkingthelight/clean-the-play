@@ -32,16 +32,15 @@ import os
 import re
 import statistics
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
-import zipfile
 import copy
 
 from . import paths
 from . import dedupe_takes as dt
+from . import mxl_io
 from . import bench_notation
 from .align_lib import parse_score
-from .transcribe import make_spell
+from .music_core import make_spell
 
 NAME_RE = re.compile(r'^(?P<song>.+?) (?P<date>\d{6})(?:_(?P<n>\d+))?\.mxl$')
 
@@ -58,17 +57,11 @@ def find_transcripts(root_dir=None):
 
 
 def load(path):
-    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(path) as z:
-        rf = ET.fromstring(z.read('META-INF/container.xml')).find('.//rootfile').get('full-path')
-        xp = os.path.join(tmp, 's.xml')
-        with open(xp, 'wb') as f:
-            f.write(z.read(rf))
-        with open(xp, 'rb') as fh:
-            old = b'take marker' in fh.read()
-        if old:
-            raise SystemExit(f"{os.path.basename(path)}: old linear layout; needs the stacked layout")
-        root, part, measures, flat, fim, info = parse_score(xp)
-        return root, part, measures, flat, info, dt.read_takes(root, measures)
+    raw = mxl_io.read_member(path)[1]
+    if b'take marker' in raw:
+        raise SystemExit(f"{os.path.basename(path)}: old linear layout; needs the stacked layout")
+    root, part, measures, flat, fim, info = parse_score(ET.fromstring(raw))
+    return root, part, measures, flat, info, dt.read_takes(root, measures)
 
 
 def cluster_notes(takes, tol):
@@ -81,12 +74,7 @@ def cluster_notes(takes, tol):
             by_pitch.setdefault(e['pitch'], []).append((ti, e))
     out = {}
     for pitch, items in by_pitch.items():
-        left = list(items)
-        while left:
-            cands = sorted({e['on'] for _, e in left})
-            center = max(cands, key=lambda c: (len({ti for ti, e in left if abs(e['on'] - c) <= tol}), -c))
-            grab = [(ti, e) for ti, e in left if abs(e['on'] - center) <= tol]
-            left = [x for x in left if abs(x[1]['on'] - center) > tol]
+        for center, grab in dt.onset_clusters(items, tol):
             best = {}
             for ti, e in grab:
                 if ti not in best or abs(e['on'] - center) < abs(best[ti]['on'] - center):
@@ -290,12 +278,13 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
 
     clefs = {}
+    chains = bench_notation.bench_chains(bp, bar_starts) if bench_match else None
 
     def match(p):
         if clef_fit:
             clefs[p.get('id')] = bench_notation.fit_clef(p)
         if bench_match:
-            for k_, v_ in bench_notation.match(bp, p, bar_starts, bar_lens).items():
+            for k_, v_ in bench_notation.match(bp, p, bar_starts, bar_lens, chains).items():
                 held[k_] += v_
     pid = 3
     fill = None
@@ -318,25 +307,38 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     return sc, stats
 
 
-def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True):
-    first = None
-    takes = []
+class BarsDiffer(Exception):
+    """The plays of a song do not all have the same bars; .args[0] is the file that differs."""
+
+
+def gather(files):
+    """Load every play of a song. Returns ((root, part, measures, flat, info), takes) where takes are
+    (label, name, events) with the play's date tag in front of each take's own label. The first play's score is the template.
+    Raises BarsDiffer when a play's bars differ from the first one's."""
+    first, takes = None, []
     for f in files:
         root, part, measures, flat, info, tk = load(f)
         sig = [(m['start'], m['len']) for m in measures]
         if first is None:
-            first = (root, part, measures, flat, info, sig)
-        elif sig != first[5]:
-            raise SystemExit(f"{os.path.basename(f)} does not have the same bars as {os.path.basename(files[0])}; not combined")
+            first = ((root, part, measures, flat, info), sig)
+        elif sig != first[1]:
+            raise BarsDiffer(os.path.basename(f))
         tag = NAME_RE.match(os.path.basename(f))
         tag = tag.group('date') + (f"_{tag.group('n')}" if tag.group('n') else '')
         takes += [(f"{tag} {lab}", f"{tag} {nm}", ev) for lab, nm, ev in tk]
-    root, part, measures, flat, info, _ = first
+    return first[0], takes
+
+
+def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True):
+    try:
+        (root, part, measures, flat, info), takes = gather(files)
+    except BarsDiffer as e:
+        raise SystemExit(f"{e.args[0]} does not have the same bars as {os.path.basename(files[0])}; not combined")
     title = f"{root.findtext('work/work-title') or song} (full takes)"
     sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{song} full.mxl")
-    dt.write_mxl(sc, out)
+    stats['unchanged'] = not dt.write_mxl(sc, out)
     stats['files'] = len(files)
     return out, stats
 
@@ -344,16 +346,10 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=Tru
 def tally(files, common_at, rare_at, tol, fold=True):
     """Notes per tier for one song, counted exactly as full_takes() would write them (no file written).
     Returns dict(plays, takes, bars, common, rare, unique) or dict(error=...) when the plays' bars differ."""
-    first, takes = None, []
-    for f in files:
-        root, part, measures, flat, info, tk = load(f)
-        sig = [(m['start'], m['len']) for m in measures]
-        if first is None:
-            first = (measures, flat, sig)
-        elif sig != first[2]:
-            return dict(error=f"{os.path.basename(f)} has different bars")
-        takes += tk
-    measures, flat, _ = first
+    try:
+        (_, _, measures, flat, _), takes = gather(files)
+    except BarsDiffer as e:
+        return dict(error=f"{e.args[0]} has different bars")
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
@@ -464,7 +460,7 @@ def main():
             print(f"SKIPPED {s}: {e}")
             skipped.append(s)
             continue
-        print(f"{out}\n  {st['files']} plays, {st['takes']} takes; {st['common_chords']} common chords; {st['rare_notes']} rare notes "
+        print(f"{out}{' (unchanged)' if st['unchanged'] else ''}\n  {st['files']} plays, {st['takes']} takes; {st['common_chords']} common chords; {st['rare_notes']} rare notes "
               f"on {st['rare_staves']} staff/staves; {st['unique_notes']} unique notes on {st['unique_staves']} staff/staves; "
               f"{st['moved_not_score']} common note(s) rejected by the benchmark rule moved to unique"
               + (f"; Rare staff: {st['rare_rests_filled']} of {st['rare_rests']} rests filled from Common ({st['rare_filled_notes']} notes)"

@@ -1,6 +1,17 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (efficiency: one place for each repeated job)
+Every output (254 dedupes, 48 full files, the tally spreadsheet, a transcription run) was compared before and after and is byte-for-byte the same. `ctp-full-takes --all` takes 2.8 s instead of 18.3 s, `ctp-dedupe --all` 5.3 s instead of 10.7 s, `--tally` 1.9 s instead of 17.2 s.
+### Changed
+- `dedupe_takes.onset_clusters` replaces the scan-everything-for-every-candidate clustering in `fold_notes` and `full_takes.cluster_notes` (they were 95% of the run time: 56 million comparisons on one song). Scores are kept and only the ones a removal can change are redone; `bench_pitch_at` uses `bisect`.
+- New `mxl_io`: reading and writing `.mxl` files used to be copied in seven places. `align_lib.parse_score` now also takes an already parsed element, so nothing unzips to a temp file just to parse it. `transcribe.write_xml` is gone.
+- New `music_core`: the pitch-letter table (there were four copies), `midi_of`, the note-value tables, pitch spelling and the `note_el` / `rest_el` / `attributes_el` / `words_dir` builders moved out of `transcribe.py`, so `dedupe_takes`, `full_takes` and `bench_notation` no longer import a whole stage just to build a note. `transcribe` still re-exports the names.
+- `run.py` hands the score it just built to `dedupe_takes.dedupe_score` instead of writing it, unzipping it and parsing it again. `full_takes.gather` loads a song's plays for both the full file and the tally, which used to repeat that code. `bench_notation.match` takes the benchmark's merged notes (`bench_chains`) so they are worked out once per score, not once per staff.
+- An `.mxl` that would be rewritten with exactly the same content is left alone (`mxl_io.pack`), and the commands print "(unchanged)". `full_to_mp3` skips an MP3 that is newer than its score instead of any MP3 that exists, so only songs whose music changed are rendered again.
+### Added
+- `tests/test_shared.py` (9 tests): the fast clustering against the plain version on random notes, `mxl_io` (round trip, an identical file is left alone, a damaged file is replaced), `music_core`, and the MP3 staleness rule.
+
 ## 2026-12-17 (README rewrite and the Greensleeves example)
 ### Added
 - `examples/greensleeves/`: a synthetic worked example. `make_example.py` writes a simplified *Greensleeves* melody (public domain tune, 6/8) as a benchmark and three imperfect MIDI takes (a wrong note, a restart with the take marker, a pause and a stray note); `inputs/` holds them, `outputs/` holds what the real pipeline made from them (stacked, dedup and full scores plus the report), `images/` has three rendered score pages, and its README walks through the run. Tests: `tests/test_example.py` (the generator reproduces the committed inputs byte for byte; the benchmark parses). `.gitignore` lets `examples/` keep its `.mid` and `.mxl` files.

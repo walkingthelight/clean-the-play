@@ -77,6 +77,7 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | | | `transcribe`, `align_lib`, `notes_lib`, `markers` | One take against one benchmark: reading the MIDI, aligning it to the melody, finding takes |
 | | | `extend_notes` | Lengthens chords that were rounded down to the benchmark note they sit under |
 | | | `ledger`, `report` | The processing log and the per-run Markdown report |
+| | | `mxl_io`, `music_core` | Shared by every stage: reading and writing `.mxl` files, and the pitch tables, note values and MusicXML note builders |
 | | | `bench_convert` | Converts `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached) |
 | Deduplicate | `ctp-dedupe` | `dedupe_takes` | Within one play: Common (agreed notes) and Unique staves, octaves folded to the benchmark |
 | Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one score: Common (50% of takes or more), Rare (20 to 49%), Unique; `--tally` writes an Excel row per song |
@@ -126,7 +127,8 @@ lines, so some go unused.
 
 **Auto mode.** `--quartet auto` reads `quartet_assignment.csv` (columns `song`, `family`, `quartet`, `notes_out_of_range`,
 `total_notes`, `reason`) and skips songs with no family listed. Output is `<song> full <quartet>.mp3`, or `<song> full.mp3` in the default
-and auto modes. A full render is slow, so run it under `caffeinate` for a long batch.
+and auto modes. A full render is slow, so run it under `caffeinate` for a long batch. An MP3 is skipped when it's newer than its score, and a
+score rewritten with the same music keeps its date, so only songs whose music changed are rendered again. `--force` renders them all.
 
 ## Configuration
 

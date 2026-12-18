@@ -15,9 +15,9 @@ import copy
 import xml.etree.ElementTree as ET
 from fractions import Fraction as Fr
 
-from .transcribe import TYPE, rest_el
+from .music_core import LEGAL_SIXTEENTHS, LETTER_INDEX, TYPE, rest_el
 
-LEGAL = [16, 12, 8, 6, 4, 3, 2, 1]                 # note values in sixteenths that have a plain or dotted symbol
+LEGAL = [v for v in LEGAL_SIXTEENTHS if v <= 16]   # note values in sixteenths that have a plain or dotted symbol, up to a whole note
 
 
 def _key(note):
@@ -200,10 +200,16 @@ def _replace(part, bar_starts, bar_lens, group, drop, pieces, leftover):
                 at += 1
 
 
-def match(bench, part, bar_starts, bar_lens):
-    """Apply both rules to one part. Returns dict(held, shortened_hold, resplit, skipped)."""
+def bench_chains(bench, bar_starts):
+    """The benchmark's notes with ties merged, for match(). Worked out once per score and passed to every match() call."""
+    return benchmark_notes(events(bench, bar_starts))
+
+
+def match(bench, part, bar_starts, bar_lens, chains=None):
+    """Apply both rules to one part. Returns dict(held, shortened_hold, resplit, skipped). `chains` is bench_chains(bench, bar_starts),
+    which is worked out here when not given."""
     stats = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
-    bn = benchmark_notes(events(bench, bar_starts))
+    bn = chains if chains is not None else bench_chains(bench, bar_starts)
     for rule in ('hold', 'notation'):
         ev = events(part, bar_starts)
         plans = []
@@ -255,7 +261,6 @@ def match(bench, part, bar_starts, bar_lens):
 
 EXTENSIVE_LEDGER = 3          # a note on or beyond the 3rd ledger line is "extensive"
 EXTENSIVE_SHARE = 0.20        # clef is changed when at least this share of the bars has such a note
-_STEP = {'C': 0, 'D': 1, 'E': 2, 'F': 3, 'G': 4, 'A': 5, 'B': 6}
 
 
 def _ledgers(pos):
@@ -273,7 +278,7 @@ def fit_clef(part):
     EXTENSIVE_SHARE of its bars have a note on EXTENSIVE_LEDGER or more ledger lines; otherwise it takes the clef with the fewest such
     bars (ties go to plain, then 8vb). Edits the first <clef> in place; returns the clef octave change used (0, -1 or 1)."""
     bars = part.findall('measure')
-    pos = [[_STEP[n.findtext('pitch/step')] + 7 * (int(n.findtext('pitch/octave')) - 4) for n in m.findall('note') if n.find('pitch') is not None]
+    pos = [[LETTER_INDEX[n.findtext('pitch/step')] + 7 * (int(n.findtext('pitch/octave')) - 4) for n in m.findall('note') if n.find('pitch') is not None]
            for m in bars]
 
     def heavy(shift):                                        # shift in octaves of the written position: 8vb writes notes 1 octave up

@@ -5,7 +5,8 @@ Stages: parse_score -> make_clusters -> align (DP over pitch sequence with resta
 """
 import xml.etree.ElementTree as ET
 
-BASE = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+from .music_core import STEP
+
 
 
 # --------------------------------------------------------------------------- score
@@ -86,8 +87,8 @@ def refuse_if_rolled(root):
                          "must be written out by hand in MuseScore first; then run again")
 
 
-def parse_score(xml_path):
-    """Return (root, part, measures, flat, first_in_measure, info).
+def parse_score(xml):
+    """Return (root, part, measures, flat, first_in_measure, info). `xml` is a MusicXML file path or an already parsed root element.
 
     measure: dict(number, label, implicit, attacks, elem, start, len, beats, beat_type, fifths, felt)
       start / len are in quarter-note units; an implicit (pickup) bar is as long as its content.
@@ -95,7 +96,7 @@ def parse_score(xml_path):
     info: dict(spell={pitch class: (step, alter)} as spelled in the score, fifths, divisions)
     Chord symbols (<harmony>) are ignored. Stacked notes (<chord/>) are refused: the benchmark is one line.
     """
-    root = ET.parse(xml_path).getroot()
+    root = xml if isinstance(xml, ET.Element) else ET.parse(xml).getroot()
     refuse_if_rolled(root)
     top_staff_only(root)
     part = root.find('part')
@@ -133,7 +134,7 @@ def parse_score(xml_path):
             alt = n.find('pitch/alter')
             alt = int(alt.text) if alt is not None else 0
             octv = int(n.find('pitch/octave').text)
-            midi = 12 * (octv + 1) + BASE[step] + alt
+            midi = 12 * (octv + 1) + STEP[step] + alt
             spell.setdefault(midi % 12, (step, alt))
             ties = [t.get('type') for t in n.findall('tie')]
             nh = n.find('notehead')

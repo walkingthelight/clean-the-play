@@ -45,22 +45,16 @@ import os
 import re
 import shutil
 import sys
-import tempfile
-import zipfile
-import xml.etree.ElementTree as ET
 
 from . import paths
 from .align_lib import parse_score
 from . import bench_convert
-from .transcribe import analyse_file, assign_staves, build_instances, build_stack_score, write_xml
+from .transcribe import analyse_file, assign_staves, build_instances, build_stack_score
 from .extend_notes import process_score as extend_chords
 from . import dedupe_takes
 from .report import make_report, quality
 from . import ledger
-
-CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
-             '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'
-             '  </rootfiles>\n</container>\n')
+from . import mxl_io
 
 
 def discover(folder):
@@ -72,16 +66,6 @@ def discover(folder):
     if not mids:
         sys.exit(f"No .mid/.midi files in {folder}")
     return mxls[0], mids
-
-
-def unpack_score(mxl_path, dest):
-    with zipfile.ZipFile(mxl_path) as z:
-        root = ET.fromstring(z.read('META-INF/container.xml'))
-        rf = root.find('.//rootfile').get('full-path')
-        out = os.path.join(dest, 'score.xml')
-        with open(out, 'wb') as f:
-            f.write(z.read(rf))
-    return out
 
 
 def discover_batch(folder):
@@ -124,46 +108,41 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
     bstem = os.path.splitext(os.path.basename(bench_path))[0]
     results, stats = [], []
     readable = bench_convert.resolve([bench_path])[bench_path]       # an .mscz is converted (or taken from the cache) first
-    with tempfile.TemporaryDirectory() as tmp:
-        root, part, measures, flat, fim, info = parse_score(unpack_score(readable, tmp))
-        title = root.find('work/work-title')
-        title = title.text if title is not None else bstem
-        for mp in play_paths:
-            mf = os.path.basename(mp)
-            stem = os.path.splitext((stems or {}).get(mp, mf))[0]
-            off, As, flog = analyse_file(mp, flat, fim)
-            log, per_take = list(flog), []
-            for ti, A in enumerate(As, 1):
-                ins, stray = build_instances(A, flat, measures)
-                per_take.append((ti, ins))
-                log.extend(A['log'] + stray)
-            staves, slog = assign_staves(per_take)        # one staff per take; restarts to Scrap staves; stretches under 6 bars dropped
-            log.extend(slog)
-            insts = [x for st in staves for x in st['bars'].values()]
-            results.append(dict(stem=stem, insts=insts, staves=staves, off=off, log=log))
-            if not insts:
-                print(f"{stem}: nothing aligned; no output written")
-                stats.append(dict(play=mf, bars=0, skipped=0, output=""))
-                continue
-            sc = build_stack_score(measures, staves, f"{title} - {stem} (live transcription)", info)
-            n_ext = len(extend_chords(sc)[0]) if extend else 0
-            out_stem = stem if stems else f"{stem}_transcribed"    # a run that renames its plays names its outputs the same way
-            xml_path = os.path.join(tmp, f"{out_stem}.musicxml")
-            write_xml(sc, xml_path)
-            with zipfile.ZipFile(os.path.join(out_dir, f"{out_stem}.mxl"), 'w', zipfile.ZIP_DEFLATED) as z:
-                z.writestr('META-INF/container.xml', CONTAINER.format(n=out_stem))
-                z.write(xml_path, f"{out_stem}.musicxml")
-            dd = ""
-            try:
-                os.makedirs(dedupe_dir or out_dir, exist_ok=True)
-                dd_path, dd_st = dedupe_takes.dedupe_mxl(os.path.join(out_dir, f"{out_stem}.mxl"), dedupe_dir or out_dir, name=out_stem)
-                dd = os.path.basename(dd_path)
-                print(f"  dedup: {dd}: {dd_st['common_chords']} common chords, {dd_st['unique_notes']} unique notes on {dd_st['unique_staves']} staff/staves")
-            except (SystemExit, Exception) as e:      # the transcription is already written; a failed dedupe never undoes it
-                print(f"  dedup not written: {e}")
-            n_ok = sum(1 for x in insts if x['ok'])
-            print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(staves)} staff/staves, {n_ext} chords lengthened")
-            stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
+    root, part, measures, flat, fim, info = parse_score(mxl_io.read_root(readable))
+    title = root.find('work/work-title')
+    title = title.text if title is not None else bstem
+    for mp in play_paths:
+        mf = os.path.basename(mp)
+        stem = os.path.splitext((stems or {}).get(mp, mf))[0]
+        off, As, flog = analyse_file(mp, flat, fim)
+        log, per_take = list(flog), []
+        for ti, A in enumerate(As, 1):
+            ins, stray = build_instances(A, flat, measures)
+            per_take.append((ti, ins))
+            log.extend(A['log'] + stray)
+        staves, slog = assign_staves(per_take)        # one staff per take; restarts to Scrap staves; stretches under 6 bars dropped
+        log.extend(slog)
+        insts = [x for st in staves for x in st['bars'].values()]
+        results.append(dict(stem=stem, insts=insts, staves=staves, off=off, log=log))
+        if not insts:
+            print(f"{stem}: nothing aligned; no output written")
+            stats.append(dict(play=mf, bars=0, skipped=0, output=""))
+            continue
+        sc = build_stack_score(measures, staves, f"{title} - {stem} (live transcription)", info)
+        n_ext = len(extend_chords(sc)[0]) if extend else 0
+        out_stem = stem if stems else f"{stem}_transcribed"    # a run that renames its plays names its outputs the same way
+        mxl_io.write_mxl(sc, os.path.join(out_dir, f"{out_stem}.mxl"), out_stem)
+        dd = ""
+        try:
+            os.makedirs(dedupe_dir or out_dir, exist_ok=True)
+            dd_path, dd_st = dedupe_takes.dedupe_score(sc, dedupe_dir or out_dir, out_stem)
+            dd = os.path.basename(dd_path)
+            print(f"  dedup: {dd}: {dd_st['common_chords']} common chords, {dd_st['unique_notes']} unique notes on {dd_st['unique_staves']} staff/staves")
+        except (SystemExit, Exception) as e:      # the transcription is already written; a failed dedupe never undoes it
+            print(f"  dedup not written: {e}")
+        n_ok = sum(1 for x in insts if x['ok'])
+        print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(staves)} staff/staves, {n_ext} chords lengthened")
+        stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
     rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:
         f.write(make_report(bstem, measures, results))

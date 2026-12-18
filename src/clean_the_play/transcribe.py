@@ -8,6 +8,7 @@ import math
 import statistics
 import xml.etree.ElementTree as ET
 
+from .music_core import TYPE, attributes_el, legal_split, make_spell, midi_of, note_el, rest_el, words_dir  # noqa: F401  (re-exported: other stages and tests import them from here)
 from .notes_lib import read_notes, nn
 from .align_lib import make_clusters, align
 from .markers import split_takes, split_on_pauses
@@ -27,18 +28,6 @@ PAUSE_MIN_S = 1.0         # a gap between melody notes is a pause if it runs thi
 PAUSE_RATIO = 2.0         # ...and is more than this many times as long as that tempo predicts
 GRID = 0.5                # beats; eighth note
 MIN_RUN_BARS = 6          # a stretch of fewer bars than this is logged, never notated
-
-SHARP_SPELL = {0: ('C', 0), 1: ('C', 1), 2: ('D', 0), 3: ('D', 1), 4: ('E', 0), 5: ('F', 0), 6: ('F', 1),
-               7: ('G', 0), 8: ('G', 1), 9: ('A', 0), 10: ('A', 1), 11: ('B', 0)}
-FLAT_SPELL = {0: ('C', 0), 1: ('D', -1), 2: ('D', 0), 3: ('E', -1), 4: ('E', 0), 5: ('F', 0), 6: ('G', -1),
-              7: ('G', 0), 8: ('A', -1), 9: ('A', 0), 10: ('B', -1), 11: ('B', 0)}
-
-
-def make_spell(info):
-    """Pitch-class spelling: as the benchmark spells it, else by the key's sharp/flat side."""
-    base = FLAT_SPELL if info['fifths'] < 0 else SHARP_SPELL
-    return {pc: info['spell'].get(pc, base[pc]) for pc in range(12)}
-
 
 def theil_sen(pts):
     """pts: list of (beat, time). Returns (intercept, slope) robustly."""
@@ -392,19 +381,6 @@ def strip_layout(el):
                 del e.attrib[k]
 
 
-def legal_split(d):
-    """Split a duration in sixteenths (quarter=4) into legal note values; callers scale to the score's divisions."""
-    vals = [32, 24, 16, 12, 8, 6, 4, 3, 2, 1]
-    out = []
-    while d > 0:
-        for v in vals:
-            if v <= d:
-                out.append(v)
-                d -= v
-                break
-    return out
-
-
 def bench_pieces(elem, src_div):
     """How the benchmark writes each note of one bar: {onset in sixteenths: (pitch class, [length of each tied piece in sixteenths])}.
     A note held across an in-bar tie ('two tied eighths') has several pieces; a plain note has one. Only the part of the note
@@ -422,8 +398,7 @@ def bench_pieces(elem, src_div):
             else:
                 d16 = dur * 4 // src_div
                 p = n.find('pitch')
-                pc = (12 * (int(p.findtext('octave')) + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[p.findtext('step')]
-                      + int(p.findtext('alter') or 0)) % 12
+                pc = midi_of(p) % 12
                 ties = {t.get('type') for t in n.findall('tie')}
                 if chain is not None and 'stop' in ties and chain[0] == pc:
                     out[chain[2]][1].append(d16)
@@ -437,87 +412,6 @@ def bench_pieces(elem, src_div):
             chain = None
         pos += dur
     return out
-
-
-TYPE = {1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6: ('quarter', 1),
-        8: ('half', 0), 12: ('half', 1), 16: ('whole', 0), 24: ('whole', 1), 32: ('breve', 0)}
-
-
-def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False, div=4):
-    first = True
-    for p in pitches:
-        n = ET.SubElement(parent, 'note')
-        if not first:
-            ET.SubElement(n, 'chord')
-        step, alter = spell[p % 12]
-        pe = ET.SubElement(n, 'pitch')
-        ET.SubElement(pe, 'step').text = step
-        if alter:
-            ET.SubElement(pe, 'alter').text = str(alter)
-        # octave belongs to the written letter (B#/Cb cross the octave line)
-        ET.SubElement(pe, 'octave').text = str((p - alter) // 12 - 1)
-        ET.SubElement(n, 'duration').text = str(dur * div // 4)
-        if tie_stop:
-            ET.SubElement(n, 'tie').set('type', 'stop')
-        if tie_start:
-            ET.SubElement(n, 'tie').set('type', 'start')
-        ET.SubElement(n, 'voice').text = '1'
-        ty, dots = TYPE[dur]
-        ET.SubElement(n, 'type').text = ty
-        if dots:
-            ET.SubElement(n, 'dot')
-        if tie_start or tie_stop:
-            nt = ET.SubElement(n, 'notations')
-            if tie_stop:
-                ET.SubElement(nt, 'tied').set('type', 'stop')
-            if tie_start:
-                ET.SubElement(nt, 'tied').set('type', 'start')
-        first = False
-
-
-def rest_el(parent, dur, div=4):
-    n = ET.SubElement(parent, 'note')
-    ET.SubElement(n, 'rest')
-    ET.SubElement(n, 'duration').text = str(dur * div // 4)
-    ET.SubElement(n, 'voice').text = '1'
-    ty, dots = TYPE[dur]
-    ET.SubElement(n, 'type').text = ty
-    if dots:
-        ET.SubElement(n, 'dot')
-
-
-def words_dir(parent, text, placement='below'):
-    d = ET.SubElement(parent, 'direction')
-    d.set('placement', placement)
-    dt = ET.SubElement(d, 'direction-type')
-    w = ET.SubElement(dt, 'words')
-    w.set('font-size', '8')
-    w.text = text
-
-
-def attributes_el(m, prev, first, clef_octave=None, div=4):
-    """<attributes> for a bar, or None when nothing changes from `prev` (a measure dict).
-    First bar of the part gets divisions and clef as well."""
-    key_changed = first or prev['fifths'] != m['fifths']
-    time_changed = first or (prev['beats'], prev['beat_type']) != (m['beats'], m['beat_type'])
-    if not (key_changed or time_changed):
-        return None
-    at = ET.Element('attributes')
-    if first:
-        ET.SubElement(at, 'divisions').text = str(div)
-    if key_changed:
-        ET.SubElement(ET.SubElement(at, 'key'), 'fifths').text = str(m['fifths'])
-    if time_changed:
-        t = ET.SubElement(at, 'time')
-        ET.SubElement(t, 'beats').text = str(m['beats'])
-        ET.SubElement(t, 'beat-type').text = str(m['beat_type'])
-    if first:
-        c = ET.SubElement(at, 'clef')
-        ET.SubElement(c, 'sign').text = 'G'
-        ET.SubElement(c, 'line').text = '2'
-        if clef_octave:
-            ET.SubElement(c, 'clef-octave-change').text = str(clef_octave)
-    return at
 
 
 def piano_measure(num, m, inst, label_note, spell, prev, first, div=4, src_div=None):
@@ -698,13 +592,3 @@ def build_stack_score(measures, staves, title, info):
             part.append(me)
         prev = m
     return sc
-
-
-def write_xml(sc, path):
-    ET.indent(sc, space='  ')
-    body = ET.tostring(sc, encoding='unicode')
-    hdr = ('<?xml version="1.0" encoding="UTF-8"?>\n'
-           '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
-           '"http://www.musicxml.org/dtds/partwise.dtd">\n')
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write(hdr + body + '\n')
