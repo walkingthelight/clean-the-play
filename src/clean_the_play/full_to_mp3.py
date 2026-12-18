@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """MP3 of each "<song> full.mxl" with the Unique staves left out, played by Muse Sounds instruments.
 
-Usage: python3 full_to_mp3.py [SONG ...] [--quartet NAME] [--src DIR] [--out DIR] [--force]
-Default: every "* full.mxl" in _full_takes (--src) -> "<song> full.mp3" in the iCloud "_full plays" folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
+Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--quartet NAME] [--src DIR] [--out DIR] [--force]
+Default: every "* full.mxl" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
 Existing MP3s are skipped unless --force. The source .mxl files are only read.
 
 Two modes
@@ -37,10 +37,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import paths  # noqa: E402
-import mxl_to_mp3 as M  # noqa: E402
+from . import paths
+from . import musescore as M
 
 CONT = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
         '    <rootfile full-path="{n}.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n  </rootfiles>\n</container>\n')

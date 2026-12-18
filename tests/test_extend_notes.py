@@ -4,8 +4,8 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import extend_notes as X  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from clean_the_play import extend_notes as X
 
 
 def note(step, d, type_, chord=False, rest=False, tuplet=False):

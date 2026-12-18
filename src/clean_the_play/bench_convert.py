@@ -3,11 +3,11 @@
 
 The transcriber only understands MusicXML. A benchmark may be given as `<song>_benchmark.mscz` (the normal case) or
 `<song>_benchmark.mxl`; an .mxl is used as it is, an .mscz is converted with MuseScore 4's command line (one launch for any
-number of files, job file `-j`, as mxl_to_mp3.py does) and the result is kept in a cache folder so each benchmark is converted
+number of files, job file `-j`, as full_to_mp3.py does) and the result is kept in a cache folder so each benchmark is converted
 only once. The cache name carries a hash of the .mscz, so editing the benchmark in MuseScore makes the next run convert it
 again; older conversions of the same file are removed. The source .mscz is only read; nothing is written next to it.
 
-Usage: python3 bench_convert.py FILE.mscz [FILE.mscz ...]     (convert now and print where the .mxl is; normally run.py does it)
+Usage: python3 -m clean_the_play.bench_convert FILE.mscz [FILE.mscz ...]     (convert now and print where the .mxl is; normally run.py does it)
 
 Project: Clean the Play (melody-anchored MIDI transcription)
 Status: active
@@ -22,11 +22,9 @@ import subprocess
 import sys
 import tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import paths  # noqa: E402
+from . import paths
 
-MSCORE = '/Applications/MuseScore 4.app/Contents/MacOS/mscore'
+MSCORE = paths.musescore_path()
 
 
 def _sha(path):
@@ -46,7 +44,7 @@ def cached_path(mscz, cache_dir):
 def _run_musescore(jobs):
     """jobs: [(in, out)]. One MuseScore launch for all of them (MuseScore's own messages are discarded)."""
     if not os.path.exists(MSCORE):
-        raise SystemExit(f"MuseScore 4 not found at {MSCORE}; it is needed to read .mscz benchmarks "
+        raise SystemExit(f"MuseScore 4 not found at {MSCORE}; it is needed to read .mscz benchmarks (set CTP_MUSESCORE) "
                          f"(or give the benchmark as .mxl)")
     with tempfile.TemporaryDirectory() as tmp:
         job_file = os.path.join(tmp, 'jobs.json')

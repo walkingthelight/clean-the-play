@@ -7,8 +7,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import full_takes as F  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from clean_the_play import full_takes as F
 
 BARS = ([0, 16], [16, 16])          # two 4/4 bars in sixteenths
 
@@ -142,7 +142,6 @@ def musicxml(parts, bars=2):
 
 
 def write_mxl(path, xml):
-    stem = os.path.splitext(os.path.basename(path))[0]
     with zipfile.ZipFile(path, 'w') as z:
         z.writestr('META-INF/container.xml', '<container><rootfiles><rootfile full-path="s.musicxml"/></rootfiles></container>')
         z.writestr('s.musicxml', xml)

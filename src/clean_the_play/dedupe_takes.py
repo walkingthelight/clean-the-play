@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Deduplicate the takes of a stacked transcription into a Common staff and a Unique staff.
 
-Usage: python3 dedupe_takes.py STACK.mxl|STACK.mscz [--out DIR] [--no-bench-notation] [--no-clef-fit]      (default: next to the input, "<stem> dedup.mxl")
-       python3 dedupe_takes.py --all [--out DIR]    redo every transcript in _transcripts and _transcripts/_best into DIR (default _dedupe_takes)
+Usage: python3 -m clean_the_play.dedupe_takes STACK.mxl|STACK.mscz [--out DIR] [--no-bench-notation] [--no-clef-fit]      (default: next to the input, "<stem> dedup.mxl")
+       python3 -m clean_the_play.dedupe_takes --all [--out DIR]    redo every transcript in _transcripts and _transcripts/_best into DIR (default _dedupe_takes)
 
 Input: a stacked file (see README, "Output layout"): the benchmark as the first part, then every other part (or every staff of a
 multi-staff part) is one take, bar for bar under the benchmark. A hand-corrected .mscz is fine (converted with MuseScore 4).
@@ -48,10 +48,8 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-from align_lib import parse_score, BASE  # noqa: E402
-from transcribe import (attributes_el, legal_split, make_spell, note_el, rest_el, words_dir)  # noqa: E402
+from .align_lib import parse_score, BASE
+from .transcribe import (attributes_el, legal_split, make_spell, note_el, rest_el, words_dir)
 
 VOICES_PER_STAFF = 4      # MuseScore's limit per staff
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
@@ -343,7 +341,7 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     sc.set('version', '4.0')
     ET.SubElement(ET.SubElement(sc, 'work'), 'work-title').text = title
     enc = ET.SubElement(ET.SubElement(sc, 'identification'), 'encoding')
-    ET.SubElement(enc, 'software').text = 'Claude (take deduplication)'
+    ET.SubElement(enc, 'software').text = 'Clean the Play (take deduplication)'
     pl = ET.SubElement(sc, 'part-list')
     first_sp = root.find('part-list/score-part')
     if first_sp is not None:
@@ -364,7 +362,7 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     sc.append(bp)
     common_part = staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
-    import bench_notation
+    from . import bench_notation
     if clef_fit:
         bench_notation.fit_clef(common_part)
     if bench_match:
@@ -402,7 +400,7 @@ def write_mxl(sc, path):
 def dedupe(src, out_dir=None, bench_match=True, clef_fit=True):
     """Read a stacked file (.mxl, or .mscz converted first), write "<stem> dedup.mxl" (next to it, or in out_dir).
     Returns (output path, stats)."""
-    import bench_convert
+    from . import bench_convert
     return dedupe_mxl(bench_convert.resolve([src])[src], out_dir, name=os.path.splitext(os.path.basename(src))[0],
                       default_dir=os.path.dirname(os.path.abspath(src)), bench_match=bench_match, clef_fit=clef_fit)
 
@@ -444,7 +442,7 @@ def main():
         del args[k:k + 2]
     if '--all' in args:
         import glob
-        import paths
+        from . import paths
         args.remove('--all')
         if args:
             sys.exit(__doc__.split('\n\n')[0])

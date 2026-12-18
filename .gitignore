@@ -10,3 +10,8 @@ venv/
 *.mxl
 *.musicxml
 *.mp3
+
+# Packaging
+*.egg-info/
+build/
+dist/

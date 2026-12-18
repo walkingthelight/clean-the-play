@@ -3,8 +3,8 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import dedupe_takes as D  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from clean_the_play import dedupe_takes as D
 
 STARTS, LENS = [0], [16]
 BENCH = [(0, 60), (8, 64)]          # C4 at 0, E4 at 8

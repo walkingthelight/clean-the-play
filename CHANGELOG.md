@@ -1,6 +1,16 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-17 (repository cleanup)
+### Changed
+- The scripts are now a package: `src/clean_the_play/` (install with `pip install -e .`; run a script as `python3 -m clean_the_play.run ...`, or with the console commands `clean-the-play`, `ctp-dedupe`, `ctp-full-takes`, `ctp-full-mp3`, `ctp-extend-notes`, `ctp-unroll`). Imports are relative; the `sys.path` tricks are gone. Tests import the package.
+- `paths.py` is no longer tied to one machine: project, data and audio folders and the MuseScore program come from environment variables (`CTP_PROJECT_DIR`, `CTP_DATA_DIR`, `CTP_AUDIO_DIR`, `CTP_MUSESCORE`), then `~/.config/clean-the-play/config.toml`, then defaults under `~/clean-the-play`. The old `CTP_WORKING_FOLDER` is gone. Needs Python 3.11+ (`tomllib`).
+- `mxl_to_mp3.py` (a standalone exporter that still assumed the old two-part layout) is now `musescore.py`, only the shared MuseScore helpers `full_to_mp3.py` uses.
+- Output files name "Clean the Play" in their encoding software tag instead of "Claude"; nothing else in the output changed (checked: american-pie full.mxl is identical apart from that tag).
+- Module docstrings lose the internal Project / Status / Needs footer; personal names and dates are out of comments; unused imports and variables removed (pyflakes is clean). `pyproject.toml`, `LICENSE` (MIT) added.
+### Removed
+- `best_transcripts.py` and its tests: it ranked whole transcripts in the old linear layout and was superseded by `full_takes.py`; it stays in the git history.
+
 ## 2026-12-17 (clef fit: no ledger-line staves)
 ### Added
 - `bench_notation.fit_clef`, run on the Common / Rare / Unique staves by `full_takes.py` and `dedupe_takes.py`: a staff that has a note on the 3rd ledger line or beyond in 20% or more of its bars gets a treble clef with 8vb (or 8va for high staves) instead of the plain treble, whichever leaves the fewest such bars; a staff below the 20% keeps the plain clef (a few low bars keep their ledger lines). Only the clef changes; every pitch is untouched (checked: 149 full staves and 515 dedup staves identical apart from the clef). `--no-clef-fit` skips it. The benchmark's own clef is never touched (cant-help-falling-in-love's benchmark is 8vb, and its Common, Rare and Unique staves were plain treble with 3 to 6 ledger lines in 88-94% of the bars). Tests: ClefFit in `tests/test_bench_notation.py` (110 total).
@@ -51,7 +61,7 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 
 ## 2026-12-16 (notate_free moved out)
 ### Removed
-- `notate_free.py`: it is the **free_notation** project, not Clean the Play, and now lives in its own repo (`walkingthelight/free-notation`, local `/Users/carlosdeleon/_Repos/free-notation`) with its history. The entries below are kept as the record of its first day here.
+- `notate_free.py`: it is the **free_notation** project, not Clean the Play, and now lives in its own repo (`walkingthelight/free-notation`) with its history. The entries below are kept as the record of its first day here.
 
 ## 2026-12-16 (notate_free: eighth grid is the default; tempo following is a dead end)
 ### Changed

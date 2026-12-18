@@ -2,16 +2,8 @@
 
 Stages: parse_score -> make_clusters -> align (DP over pitch sequence with restarts/skips/extras)
 
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only (reads the benchmark MusicXML; sibling notes_lib needs mido)
 """
-import os
-import sys
 import xml.etree.ElementTree as ET
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notes_lib import read_notes, nn  # noqa: E402
 
 BASE = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 

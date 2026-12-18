@@ -3,9 +3,6 @@
 Marker notes are never notated and never affect alignment. They split the file into takes. A silence of more than
 PAUSE_NEW_TAKE_S between notes also starts a new take (split_on_pauses), marker or no marker.
 
-Project: Clean the Play (melody-anchored MIDI transcription)
-Status: active
-Needs: stdlib only
 """
 MARKER_MIN_PITCH = 96     # C7; nothing played for real goes this high
 MARKER_GAP = 1.0          # s: high notes closer together than this belong to one marker

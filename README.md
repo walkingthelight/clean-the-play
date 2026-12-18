@@ -17,9 +17,7 @@ score (the "benchmark"), so wrong notes, restarts and timing drift in the perfor
 | `full_takes.py` | Combine the takes of every play of a song into `<song> full.mxl` (Common 50%+, Rare 20-49%, Unique below; same-pitch notes within a sixteenth count as one; the Rare staff's rests are filled from Common where that fits whole, so Rare reads as Common plus its deviations; `--no-rare-fill` to skip; Common and Rare then hold notes as long as the benchmark's and use its note splits and ties, `bench_notation.py`, `--no-bench-notation` to skip); `--all` for every song, `--tally` for an Excel row per song |
 | `full_to_mp3.py` | MP3 of each `<song> full.mxl` without the Unique staves, played by Muse Sounds: default = benchmark as a sax (tenor, alto or soprano by range) with Common and Rare on piano, to the iCloud `_full plays` folder; `--quartet NAME` = the three lines on three instruments of an SATB / SSAA / TTBB cheat-sheet quartet, highest capable free instrument first (`--quartet list`) |
 | `unroll_benchmark.py` | Write a rolled `.mxl` benchmark out in playing order as `<stem> v2.mxl` (for checking by eye; Clean the Play refuses rolled benchmarks) |
-| `best_transcripts.py` | Move the best transcription of each song into `_best` (**needs adapting to the stacked layout**) |
 | `bench_convert.py` | Convert `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached); run.py calls it |
-| `mxl_to_mp3.py` | Export MusicXML to MP3 with MuseScore 4 (Muse Sounds Grand Piano) (**needs adapting to the stacked layout**) |
 
 `run.py` documents its modes in its docstring; start with `python3 run.py --pending --list`.
 
@@ -36,13 +34,13 @@ Every run also writes `<name> dedup.mxl` (Common + Unique staves, see `dedupe_ta
 
 ## Setup
 
-- `pip install -r requirements.txt` (needs `mido`); MuseScore 4 for `.mscz` benchmarks (`bench_convert.py`) and `mxl_to_mp3.py`; benchmarks given as `.mxl` need no MuseScore
-- Data folders: edit `paths.py` or set `CTP_WORKING_FOLDER`. Data is never stored in this repo.
+- `pip install -e .` (needs Python 3.11+ and `mido`); MuseScore 4 for `.mscz` benchmarks (`bench_convert.py`) and the MP3 export; benchmarks given as `.mxl` need no MuseScore
+- Data folders: set `CTP_PROJECT_DIR` (and `CTP_DATA_DIR`, `CTP_AUDIO_DIR`, `CTP_MUSESCORE`) or use `~/.config/clean-the-play/config.toml`; see `paths.py`. Data is never stored in this repo.
 
 ## Tests
 
 ```
-python3 -m unittest discover tests -v
+python3 -m unittest discover -s tests -v
 ```
 
 Split out of the Personal Archaeology scripts repo with its history preserved.

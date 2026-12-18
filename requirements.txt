@@ -1,2 +1,3 @@
-# pip dependencies for Clean the Play. mxl_to_mp3.py also needs MuseScore 4 with Muse Sounds (not pip).
+# pip dependencies for Clean the Play (also declared in pyproject.toml). MuseScore 4 with Muse Sounds is only needed for .mscz benchmarks and the MP3 export (not pip).
 mido>=1.3
+openpyxl  # only for full_takes.py --tally

@@ -14,13 +14,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-import align_lib  # noqa: E402
-import ledger  # noqa: E402
-import dedupe_takes  # noqa: E402
-import unroll_benchmark  # noqa: E402
-import markers  # noqa: E402
-import transcribe  # noqa: E402
+sys.path.insert(0, str(ROOT / 'src'))
+from clean_the_play import align_lib
+from clean_the_play import ledger
+from clean_the_play import dedupe_takes
+from clean_the_play import unroll_benchmark
+from clean_the_play import markers
+from clean_the_play import transcribe
 
 SCORE = """<?xml version="1.0"?><score-partwise version="4.0"><part-list/><part id="P1">
 <measure number="X1" implicit="yes"><attributes><divisions>4</divisions><key><fifths>-1</fifths></key>
@@ -88,7 +88,7 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual([d * (4 // math.gcd(d, 4)) for d in (1, 2, 3, 4, 6, 8)], [4, 4, 12, 4, 12, 8])
 
     def test_batch_pairs_benchmarks_with_plays_and_reports_orphans(self):
-        import run
+        from clean_the_play import run
         d = Path(tempfile.mkdtemp())
         for f in ("a-b_benchmark.mxl", "a-b_play.mid", "a-b_play2.mid", "c_benchmark.mxl", "c_play.mid",
                   "c_play_transcribed.mxl", ".DS_Store"):
@@ -113,7 +113,7 @@ class ScoreParsing(unittest.TestCase):
         self.assertTrue(any("nostandard.mxl" in p and "_benchmark" in p for p in problems))
 
     def test_mscz_benchmarks_are_listed_and_the_mscz_wins_over_an_mxl(self):
-        import run
+        from clean_the_play import run
         d = Path(tempfile.mkdtemp())
         for f in ("a_benchmark.mscz", "a_benchmark.mxl", "b_benchmark.mxl", "a_play.mid", "b_play.mid"):
             (d / f).write_text("x")
@@ -134,7 +134,7 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual(ledger.suggest(str(plays), str(benches))[0][:2], ("a_play.mid", "a_benchmark.mscz"))
 
     def test_bench_convert_caches_by_content_and_replaces_old_versions(self):
-        import bench_convert
+        from clean_the_play import bench_convert
         d = Path(tempfile.mkdtemp())
         src, cache = d / "s_benchmark.mscz", d / "cache"
         src.write_bytes(b"v1")
@@ -168,7 +168,7 @@ class ScoreParsing(unittest.TestCase):
             bench_convert._run_musescore = real
 
     def test_skip_rate_bands(self):
-        import report
+        from clean_the_play import report
         self.assertEqual(report.quality(0, 50), "0% skipped: excellent")
         self.assertEqual(report.quality(9, 100), "9% skipped: excellent")
         self.assertEqual(report.quality(10, 100), "10% skipped: good")
@@ -223,7 +223,7 @@ class ScoreParsing(unittest.TestCase):
 
     def test_piano_benchmark_keeps_only_the_treble_staff(self):
         import xml.etree.ElementTree as ET
-        from align_lib import parse_score, top_staff_only
+        from clean_the_play.align_lib import parse_score, top_staff_only
         def note(step, staff, voice, chord=False):
             return (f"<note>{'<chord/>' if chord else ''}<pitch><step>{step}</step><octave>{4 if staff == 1 else 3}</octave></pitch>"
                     f"<duration>4</duration><voice>{voice}</voice><staff>{staff}</staff></note>")
@@ -250,7 +250,7 @@ class ScoreParsing(unittest.TestCase):
 
     def test_played_note_is_split_like_the_benchmark_when_it_matches(self):
         import xml.etree.ElementTree as ET
-        from transcribe import bench_pieces, piano_measure
+        from clean_the_play.transcribe import bench_pieces, piano_measure
         # 4/4, divisions 4: G quarter, F eighth, D as two tied eighths (beat 2.5), C eighth, rest
         def nt(step, d, ty, tie=None):
             return (f"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{d}</duration>"
@@ -273,7 +273,7 @@ class ScoreParsing(unittest.TestCase):
         self.assertEqual([n.findtext('duration') for n in me.findall('note') if n.findtext('pitch/step') == 'D'], ['6'])
 
     def test_dated_report_names_do_not_overwrite(self):
-        import run
+        from clean_the_play import run
         d = tempfile.mkdtemp()
         p1 = run.dated_report_path(d, "x_benchmark.mxl", "2026-11-07")
         self.assertTrue(p1.endswith("x_benchmark_transcription_report_2026-11-07.md"))
@@ -357,7 +357,7 @@ if __name__ == "__main__":
 
 class FilingPlays(unittest.TestCase):
     def test_renamed_to_creation_date_and_never_overwrites(self):
-        import run
+        from clean_the_play import run
         with tempfile.TemporaryDirectory() as d:
             src, arc = os.path.join(d, 'src'), os.path.join(d, 'arc')
             os.makedirs(src); os.makedirs(arc)
@@ -382,41 +382,6 @@ class FilingPlays(unittest.TestCase):
         for stem in ('x_play_20261108', 'x_play_20261108_2', 'x_play', 'X_PLAY2'):
             self.assertEqual(ledger.PLAY_RE.match(stem).group('song').lower(), 'x')
         self.assertIsNone(ledger.PLAY_RE.match('x_take_20261108'))
-
-
-class BestTranscripts(unittest.TestCase):
-    def test_same_song_under_old_and_new_benchmark_names(self):
-        import best_transcripts as bt
-        self.assertEqual(bt.song_key('There Are Worse Things I Could Do (benchmark).mxl'),
-                         bt.song_key('there-are-worse-things-i-could-do_benchmark.mxl'))
-        self.assertEqual(bt.song_key('Father to Son benchmark.mxl'), bt.song_key('father-to-son_benchmark.mxl'))
-        self.assertNotEqual(bt.song_key('The-great-pretender_benchmark.mxl'), bt.song_key('the-greatest_benchmark.mxl'))
-
-    def test_lowest_skip_share_wins_then_more_bars(self):
-        import best_transcripts as bt, zipfile
-        with tempfile.TemporaryDirectory() as d:
-            def make(name, skipped, bars):
-                xml = '<score-partwise>' + ('<measure number="1">SKIPPED</measure>' * skipped
-                      + '<measure number="2"></measure>' * (bars - skipped)) * 2 + '</score-partwise>'
-                with zipfile.ZipFile(os.path.join(d, name), 'w') as z:
-                    z.writestr('x.musicxml', xml)
-            make('a_transcribed.mxl', 3, 20)      # 15%
-            make('b_transcribed.mxl', 1, 10)      # 10%
-            make('c_transcribed.mxl', 3, 40)      # 7.5%: more skipped bars than b, but the lower share
-            make('f_transcribed.mxl', 0, 16)      # zero skipped, under half the longest take: flagged (the length bonus still lets it win)
-            make('d 261108.mxl', 0, 5)            # a different song, new-style file name
-            rows = [dict(Output=f'{n}_transcribed.mxl', Benchmark='s_benchmark.mxl')
-                    for n in 'abcf'] + [dict(Output='d 261108.mxl', Benchmark='z_benchmark.mxl')] + [dict(Output='e_transcribed.mxl', Benchmark='')]
-            open(os.path.join(d, 'e_transcribed.mxl'), 'w').close()
-            best, missing, _ = bt.choose(d, rows)
-            self.assertEqual(best['s'][0], 'f_transcribed.mxl')
-            self.assertEqual(bt.flags(best, _)['s'], 'SHORT')
-            os.remove(os.path.join(d, 'f_transcribed.mxl'))
-            rows = [r for r in rows if r['Output'] != 'f_transcribed.mxl']
-            best, missing, _ = bt.choose(d, rows)
-            self.assertEqual(best['s'][0], 'c_transcribed.mxl')
-            self.assertEqual(best['z'][0], 'd 261108.mxl')
-            self.assertEqual(missing, ['e_transcribed.mxl'])
 
 
 class Matches(unittest.TestCase):
