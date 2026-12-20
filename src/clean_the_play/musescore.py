@@ -55,3 +55,45 @@ def set_sound(mscz):
 def run_jobs(jobs, job_file):
     job_file.write_text(json.dumps([{'in': str(a), 'out': str(b)} for a, b in jobs]))
     subprocess.run([str(MSCORE), '-j', str(job_file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+STYLE = """<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="4.20"><Style>
+<lyricsMinDistance>1.6</lyricsMinDistance><lyricsDashMinLength>0.4</lyricsDashMinLength>
+<lyricsPosBelow>3</lyricsPosBelow><minNoteDistance>1.4</minNoteDistance></Style></museScore>
+"""   # the standard style: lyric spacing and note distance
+
+
+def reset_beams(mscz):
+    """MuseScore's Format > Reset Beams, done on the file (the command line cannot run it): every chord's beam mode goes back to auto
+    and the stored beam elements are dropped, so MuseScore beams the score by its time-signature rules when it opens."""
+    import re
+    with zipfile.ZipFile(mscz) as z:
+        items = [(i, z.read(i.filename)) for i in z.infolist()]
+    with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
+        for i, d in items:
+            if i.filename.endswith('.mscx'):
+                t = d.decode('utf-8')
+                t = re.sub(r'[ \t]*<BeamMode>[^<]*</BeamMode>\n?', '', t)
+                t = re.sub(r'[ \t]*<Beam>.*?</Beam>\n?', '', t, flags=re.S)
+                d = t.encode('utf-8')
+            z.writestr(i, d)
+
+
+def mxl_to_mscz(mxl, mscz, tmp):
+    """Convert one .mxl to a .mscz in the standard style with beams reset. tmp: a scratch folder. True when the .mscz was made."""
+    style = Path(tmp) / 'standard.mss'
+    style.write_text(STYLE, encoding='utf-8')
+    Path(mscz).unlink(missing_ok=True)
+    subprocess.run([str(MSCORE), '-f', '-S', str(style), '-o', str(mscz), str(mxl)], capture_output=True)
+    if not Path(mscz).exists():
+        return False
+    reset_beams(mscz)
+    return True
+
+
+def mscz_to_mxl(mscz, mxl):
+    """Export a .mscz to .mxl (a scratch copy for the stages that read MusicXML). True when it was made."""
+    Path(mxl).unlink(missing_ok=True)
+    subprocess.run([str(MSCORE), '-f', '-o', str(mxl), str(mscz)], capture_output=True)
+    return Path(mxl).exists()

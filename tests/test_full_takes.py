@@ -163,12 +163,13 @@ class EndToEnd(unittest.TestCase):
 
     def test_combines_every_play_into_one_file(self):
         out, st = F.full_takes('song', self.files, os.path.join(self.d, 'out'), clef_fit=False)
-        self.assertEqual((os.path.basename(out), st['files'], st['takes']), ('song full.mxl', 2, 4))
-        root = ET.fromstring(zipfile.ZipFile(out).read('song full.musicxml'))
-        names = [sp.findtext('part-name') for sp in root.findall('part-list/score-part')]
-        self.assertEqual(names, ['Benchmark', 'Common', 'Rare', 'Unique'])
-        self.assertTrue(all(len(p.findall('measure')) == 2 for p in root.findall('part')))
-        self.assertIsNone(root.find('.//clef-octave-change'))        # --no-clef-fit: plain treble everywhere
+        self.assertEqual((os.path.basename(out), st['files'], st['takes']), ('song full.mscz', 2, 4))       # delivered as .mscz; needs MuseScore 4
+        z = zipfile.ZipFile(out)
+        mscx = z.read(next(n for n in z.namelist() if n.endswith('.mscx'))).decode('utf-8')
+        import re
+        self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Common', 'Rare', 'Unique'])
+        self.assertNotIn('<BeamMode>', mscx)                          # beams reset
+        self.assertNotIn('8vb', mscx)                                 # --no-clef-fit: plain treble everywhere
         # bar 1: C by 3 of 4 takes is Common, E by 1 of 4 (25%) is Rare; bar 2: D by all
         self.assertEqual((st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 1, 0))
 

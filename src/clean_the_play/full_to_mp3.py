@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""MP3 of each "<song> full.mxl" with the Unique staves left out, played by Muse Sounds instruments.
+"""MP3 of each "<song> full.mscz" with the Unique staves left out, played by Muse Sounds instruments.
 
 Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--quartet NAME] [--src DIR] [--out DIR] [--force]
-Default: every "* full.mxl" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
-An MP3 is skipped when it exists and is newer than its "full.mxl" (a score rewritten with the same music keeps its date, see
+Default: every "* full.mscz" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
+An MP3 is skipped when it exists and is newer than its "full.mscz" (a score rewritten with the same music keeps its date, see
 mxl_io.pack), so only songs whose music changed are rendered again; --force renders them all. Changing a song's family in the
 assignment file does not change its MP3's date: name the song with --force. The source .mxl files are only read.
 
@@ -273,15 +273,15 @@ def main():
         sys.exit(f"unknown quartet {quartet!r}; one of: {', '.join(list(QUARTETS) + list(QUARTET_CHAINS))}")
     src, out = Path(opt['--src']), Path(opt['--out'])
     suffix = f" {quartet}" if quartet and quartet != 'auto' else ''
-    files = sorted(src.glob('* full.mxl'))
+    files = sorted(src.glob('* full.mscz'))
     if args:
-        files = [f for f in files if f.name[:-len(' full.mxl')] in args]
+        files = [f for f in files if f.name[:-len(' full.mscz')] in args]
     family_of = {}
     if quartet == 'auto':
         with open(paths.CLEAN_THE_PLAY_QUARTET_ASSIGNMENT, newline='') as fh:
             family_of = {r['song']: r['family'] for r in csv.DictReader(fh) if r['family']}
-        unsorted = [f.name for f in files if f.name[:-len(' full.mxl')] not in family_of]
-        files = [f for f in files if f.name[:-len(' full.mxl')] in family_of]
+        unsorted = [f.name for f in files if f.name[:-len(' full.mscz')] not in family_of]
+        files = [f for f in files if f.name[:-len(' full.mscz')] in family_of]
         for u in unsorted:
             print(f"  skipped, no family in the assignment file: {u}")
     todo = [f for f in files if force or is_stale(f, out / f"{f.stem}{suffix}.mp3")]
@@ -294,7 +294,10 @@ def main():
         tmp = Path(tmp)
         jobs1, keys = [], {}
         for i, f in enumerate(todo):
-            info = prep(f, tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mxl')]] if quartet == 'auto' else quartet)
+            if not M.mscz_to_mxl(f, tmp / f"src{i}.mxl"):
+                print(f"  not read: {f.name}")
+                continue
+            info = prep(tmp / f"src{i}.mxl", tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mscz')]] if quartet == 'auto' else quartet)
             keys[i] = info['keys']
             n_tempo += info['tempo_added']
             for role, key, shift, outside, plo, phi in info['lines']:

@@ -4,7 +4,7 @@
 Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit]
        python3 -m clean_the_play.full_takes --all  [--out DIR] ...
        python3 -m clean_the_play.full_takes --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
-SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mxl" in DIR
+SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mscz" in DIR (converted through MuseScore in the standard style, beams reset; no .mxl is kept: export one from the .mscz)
 (default paths.CLEAN_THE_PLAY_FULL_TAKES).
 
 Input: every stacked transcript of the song in _transcripts/ and _transcripts/_best/ ("<song> <YYMMDD>[_n].mxl"). All must share
@@ -337,8 +337,15 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=Tru
     title = f"{root.findtext('work/work-title') or song} (full takes)"
     sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit)
     os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, f"{song} full.mxl")
-    stats['unchanged'] = not dt.write_mxl(sc, out)
+    out = os.path.join(out_dir, f"{song} full.mscz")
+    import tempfile
+    from . import musescore
+    with tempfile.TemporaryDirectory() as tmp:      # the .mxl is only a stage: the score is delivered as .mscz (standard style, beams reset)
+        mxl = os.path.join(tmp, f"{song} full.mxl")
+        dt.write_mxl(sc, mxl)
+        if not musescore.mxl_to_mscz(mxl, out, tmp):
+            raise SystemExit(f"MuseScore made no .mscz for {song}")
+    stats['unchanged'] = False
     stats['files'] = len(files)
     return out, stats
 

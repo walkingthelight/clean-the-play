@@ -80,7 +80,7 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | | | `mxl_io`, `music_core` | Shared by every stage: reading and writing `.mxl` files, and the pitch tables, note values and MusicXML note builders |
 | | | `bench_convert` | Converts `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached) |
 | Deduplicate | `ctp-dedupe` | `dedupe_takes` | Within one play: Common (agreed notes) and Unique staves, octaves folded to the benchmark |
-| Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one score: Common (50% of takes or more), Rare (20 to 49%), Unique; `--tally` writes an Excel row per song |
+| Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one `.mscz` score (standard style, beams reset; export an `.mxl` from it if you need one): Common (50% of takes or more), Rare (20 to 49%), Unique; `--tally` writes an Excel row per song |
 | | | `bench_notation` | Makes Common, Rare and Unique hold notes as long as the melody and write them with its splits and ties; fits an 8vb or 8va clef to staves that would need many ledger lines |
 | Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody as a saxophone, or the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
 | Utilities | `ctp-unroll` | `unroll_benchmark` | Writes a rolled benchmark out in playing order, to check it by eye |

@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-20 (full takes are delivered as .mscz)
+### Changed
+- `ctp-full-takes` converts each combined score through MuseScore 4 to `<song> full.mscz` (standard lyric-spacing style, beams reset) and keeps no `.mxl`; export one from the `.mscz` when needed. The `.mxl` is still the format between the earlier stages. `musescore.reset_beams` does MuseScore's Reset Beams on the file (the command line cannot run it). `ctp-full-mp3` reads the `.mscz`. A full file is now always rewritten, so its MP3 is rendered again after every run.
+
 ## 2026-12-17 (efficiency: one place for each repeated job)
 Every output (254 dedupes, 48 full files, the tally spreadsheet, a transcription run) was compared before and after and is byte-for-byte the same. `ctp-full-takes --all` takes 2.8 s instead of 18.3 s, `ctp-dedupe --all` 5.3 s instead of 10.7 s, `--tally` 1.9 s instead of 17.2 s.
 ### Changed
