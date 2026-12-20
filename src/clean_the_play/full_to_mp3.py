@@ -183,7 +183,7 @@ def prep(src, dst, quartet=None):
     head = raw[:raw.index('<score-partwise')]
     root = ET.fromstring(raw[raw.index('<score-partwise'):])
     pl = root.find('part-list')
-    drop = {sp.get('id') for sp in pl.findall('score-part') if (sp.findtext('part-name') or '').startswith('Unique')}
+    drop = {sp.get('id') for sp in pl.findall('score-part') if (sp.findtext('part-name') or '').startswith(('Unique', 'Piano'))}
     for sp in list(pl.findall('score-part')):
         if sp.get('id') in drop:
             pl.remove(sp)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Combine the takes of EVERY play of a song into one file with Common, Rare and Unique staves.
 
-Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit]
+Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit] [--no-piano]
        python3 -m clean_the_play.full_takes --all  [--out DIR] ...
        python3 -m clean_the_play.full_takes --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
 SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mscz" in DIR (converted through MuseScore in the standard style, beams reset; no .mxl is kept: export one from the .mscz)
@@ -10,7 +10,9 @@ SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-d
 Input: every stacked transcript of the song in _transcripts/ and _transcripts/_best/ ("<song> <YYMMDD>[_n].mxl"). All must share
 the benchmark's bars. Every take of every file (Scrap staves too) is one take, as in dedupe_takes.py.
 
-Output (bar for bar with the benchmark): benchmark, then
+Output (bar for bar with the benchmark): benchmark, then (after Rare) a Piano part: Common and Rare together on one grand staff, the notes at each onset split in half by pitch,
+the lower half on the bass staff an octave down (piano.py; --no-piano leaves it out; the audio export leaves it out too),
+then
   * Common: notes (onset, pitch) that at least --common (default 50%) of the takes that played the bar have. Length = median.
   * Rare:   notes with at least --rare (default 20%) but under --common. Length = median.
   * Unique: everything else, each in its own onset and length, plus agreed-or-rare notes the benchmark's melody rule rejects
@@ -39,6 +41,7 @@ from . import paths
 from . import dedupe_takes as dt
 from . import mxl_io
 from . import bench_notation
+from . import piano as piano_mod
 from .align_lib import parse_score
 from .music_core import make_spell
 
@@ -240,7 +243,7 @@ def fill_rare(common_part, rare_part):
     return stats
 
 
-def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True):
+def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
@@ -301,6 +304,28 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
                  rare_staves=r_n, unique_staves=u_n)
     match(common_part)
     stats['clefs'] = clefs
+    if piano:                       # Common + Rare on one grand staff, placed after the last Rare staff
+        t_notes, b_notes = piano_mod.split_notes(common, rare)
+        halves, over = [], 0
+        for notes in (t_notes, b_notes):
+            vs, o = piano_mod.staff_voices(notes)
+            over += o
+            half = dt.staff_part('PX', vs, measures, bar_starts, bar_lens, spell)
+            if bench_match:
+                bench_notation.match(bp, half, bar_starts, bar_lens, chains)
+            halves.append(half)
+        grand = piano_mod.join(f"P{pid}", halves[0], halves[1], bar_lens)
+        sp = ET.Element('score-part')
+        sp.set('id', f"P{pid}")
+        ET.SubElement(sp, 'part-name').text = 'Piano'
+        mi = ET.SubElement(sp, 'midi-instrument')
+        mi.set('id', f"P{pid}-I1")
+        ET.SubElement(mi, 'midi-channel').text = '2'
+        ET.SubElement(mi, 'midi-program').text = '1'
+        after = 2 + r_n                                   # score-parts: benchmark, Common, Rare..., then Unique...
+        pl.insert(after, sp)
+        sc.insert(list(sc).index(sc.findall('part')[after - 1]) + 1, grand)
+        stats.update(piano_treble=len(t_notes), piano_bass=len(b_notes), piano_lanes_over=over)
     stats.update(bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'], bench_skipped=held['skipped'])
     if fill:
         stats.update(rare_rests=fill['rests'], rare_rests_filled=fill['filled'], rare_filled_notes=fill['notes'])
@@ -329,13 +354,13 @@ def gather(files):
     return first[0], takes
 
 
-def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True):
+def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True):
     try:
         (root, part, measures, flat, info), takes = gather(files)
     except BarsDiffer as e:
         raise SystemExit(f"{e.args[0]} does not have the same bars as {os.path.basename(files[0])}; not combined")
     title = f"{root.findtext('work/work-title') or song} (full takes)"
-    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit)
+    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit, piano)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{song} full.mscz")
     import tempfile
@@ -445,6 +470,9 @@ def main():
     bench_match = '--no-bench-notation' not in args
     if not bench_match:
         args.remove('--no-bench-notation')
+    piano = '--no-piano' not in args
+    if not piano:
+        args.remove('--no-piano')
     clef_fit = '--no-clef-fit' not in args
     if not clef_fit:
         args.remove('--no-clef-fit')
@@ -460,7 +488,7 @@ def main():
         if s not in found:
             sys.exit(f"no transcripts for {s!r}; songs: {', '.join(sorted(found))}")
         try:
-            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', rare_fill, bench_match, clef_fit)
+            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', rare_fill, bench_match, clef_fit, piano)
         except SystemExit as e:                 # one song that cannot be combined never stops an --all run
             if not allflag:
                 raise

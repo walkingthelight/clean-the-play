@@ -1,6 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-20 (Piano part)
+### Added
+- `ctp-full-takes` writes a `Piano` part after Rare (`piano.py`; `--no-piano` skips it): the Common chords and Rare notes on one grand staff. The notes sounding together at an onset are ranked by pitch and split in half; the higher half goes to the treble staff, the lower half to the bass staff an octave down, and an odd group gives its extra note to the treble (2 = 1+1, 3 = 2+1, 4 = 2+2); a single note is doubled, itself in the treble and an octave down in the bass. It is for notation only: `ctp-full-mp3` leaves it out, like Unique. Only georgia-on-my-mind and time-after-time have been regenerated with it so far.
+
 ## 2026-12-20 (full takes are delivered as .mscz)
 ### Changed
 - `ctp-full-takes` converts each combined score through MuseScore 4 to `<song> full.mscz` (standard lyric-spacing style, beams reset) and keeps no `.mxl`; export one from the `.mscz` when needed. The `.mxl` is still the format between the earlier stages. `musescore.reset_beams` does MuseScore's Reset Beams on the file (the command line cannot run it). `ctp-full-mp3` reads the `.mscz`. A full file is now always rewritten, so its MP3 is rendered again after every run.

@@ -167,7 +167,8 @@ class EndToEnd(unittest.TestCase):
         z = zipfile.ZipFile(out)
         mscx = z.read(next(n for n in z.namelist() if n.endswith('.mscx'))).decode('utf-8')
         import re
-        self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Common', 'Rare', 'Unique'])
+        self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Common', 'Rare', 'Piano', 'Unique'])
+        self.assertEqual(re.findall(r'<Part id=', mscx).__len__(), 5)
         self.assertNotIn('<BeamMode>', mscx)                          # beams reset
         self.assertNotIn('8vb', mscx)                                 # --no-clef-fit: plain treble everywhere
         # bar 1: C by 3 of 4 takes is Common, E by 1 of 4 (25%) is Rare; bar 2: D by all
@@ -282,3 +283,19 @@ class TestRareFill(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPianoSplit(unittest.TestCase):
+    def test_split_in_half_with_the_extra_note_in_treble_and_bass_an_octave_down(self):
+        from clean_the_play import piano
+        common = [dict(on=0, dur=4, pitches=[48, 55, 64, 72]), dict(on=4, dur=4, pitches=[60, 67, 71]), dict(on=8, dur=4, pitches=[65])]
+        rare = [dict(on=4, dur=4, pitch=50), dict(on=8, dur=2, pitch=57)]
+        t, b = piano.split_notes(common, rare)
+        by = lambda xs, on: sorted(n['pitch'] for n in xs if n['on'] == on)
+        self.assertEqual((by(t, 0), by(b, 0)), ([64, 72], [36, 43]))          # 4 notes: 2 + 2, bass down an octave
+        self.assertEqual((by(t, 4), by(b, 4)), ([67, 71], [38, 48]))          # 4 notes (3 Common + 1 Rare)
+        self.assertEqual((by(t, 8), by(b, 8)), ([65], [45]))                  # 2 notes: 1 + 1
+        t, b = piano.split_notes([dict(on=0, dur=4, pitches=[60, 64, 67])], [])
+        self.assertEqual((by(t, 0), by(b, 0)), ([64, 67], [48]))              # 3 notes: 2 + 1
+        t, b = piano.split_notes([dict(on=0, dur=4, pitches=[60])], [])
+        self.assertEqual((by(t, 0), by(b, 0)), ([60], [48]))                  # 1 note is doubled: itself, and an octave down
