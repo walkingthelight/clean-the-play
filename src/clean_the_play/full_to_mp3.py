@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """MP3 of each "<song> full.mscz" with the Unique staves left out, played by Muse Sounds instruments.
 
-Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--quartet NAME] [--src DIR] [--out DIR] [--force]
+Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--piano] [--quartet NAME] [--src DIR] [--out DIR] [--force]
 Default: every "* full.mscz" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
 An MP3 is skipped when it exists and is newer than its "full.mscz" (a score rewritten with the same music keeps its date, see
 mxl_io.pack), so only songs whose music changed are rendered again; --force renders them all. Changing a song's family in the
 assignment file does not change its MP3's date: name the song with --force. The source .mxl files are only read.
+
+--piano: instead, one MP3 of just the Piano part (the grand staff) as a Muse grand piano, "<song> full piano.mp3" in the audio folder's sibling
+"_full plays Piano" (paths.CLEAN_THE_PLAY_FULL_AUDIO + " Piano"). The ordinary MP3s are never touched. Without --piano the Piano part is always left out.
 
 Two modes
 - Default: the benchmark is a Tenor Sax (Alto when its melody goes above the tenor's range, Soprano above the alto's); Common and Rare
@@ -25,6 +28,7 @@ a quarter = 80 tempo added to bar 1 when it has none (the benchmark files themse
 imports with its built-in soundfont); the .mscz files are exported to MP3 (one launch). Sound ids (museUID) are copied from the user's
 own .mscz scores. Needs MuseScore 4 with the Muse Sounds installed.
 """
+import copy
 import csv
 import json
 import os
@@ -227,6 +231,40 @@ def prep(src, dst, quartet=None):
     return dict(lo=lo, hi=hi, tempo_added=not has_tempo, lines=line_info, keys=keys, quartet=quartet)
 
 
+def prep_piano(src, dst):
+    """Write a copy of a full .mxl with only its Piano part (the grand staff), the benchmark's opening tempo copied onto it (quarter = 80 when
+    the benchmark has none), for the piano-only MP3. Same return shape as prep(); no instruments are set (the part is a piano)."""
+    raw = mxl_io.read_member(src)[1].decode('utf-8')
+    head = raw[:raw.index('<score-partwise')]
+    root = ET.fromstring(raw[raw.index('<score-partwise'):])
+    pl = root.find('part-list')
+    keep = next((sp.get('id') for sp in pl.findall('score-part') if (sp.findtext('part-name') or '') == 'Piano'), None)
+    if keep is None:
+        raise SystemExit(f"{os.path.basename(str(src))} has no Piano part (regenerate it with ctp-full-takes)")
+    bench = root.find('part')
+    tempo = next((d for d in bench.find('measure').findall('direction') if d.find('.//metronome') is not None or d.find('sound') is not None), None)
+    for sp in list(pl.findall('score-part')):
+        if sp.get('id') != keep:
+            pl.remove(sp)
+    for p in list(root.findall('part')):
+        if p.get('id') != keep:
+            root.remove(p)
+    m1 = root.find('part').find('measure')
+    d = copy.deepcopy(tempo) if tempo is not None else None
+    if d is None:
+        d = ET.Element('direction')
+        d.set('placement', 'above')
+        mt = ET.SubElement(ET.SubElement(d, 'direction-type'), 'metronome')
+        ET.SubElement(mt, 'beat-unit').text = 'quarter'
+        ET.SubElement(mt, 'per-minute').text = str(DEFAULT_BPM)
+        ET.SubElement(d, 'sound').set('tempo', str(DEFAULT_BPM))
+    at = m1.find('attributes')
+    m1.insert(list(m1).index(at) + 1 if at is not None else 0, d)
+    ET.indent(root, space='  ')
+    mxl_io.pack(dst, os.path.splitext(os.path.basename(dst))[0], head + ET.tostring(root, encoding='unicode') + '\n')
+    return dict(lo=None, hi=None, tempo_added=tempo is None, lines=[], keys=None, quartet=None)
+
+
 def set_sounds(mscz, keys=None):
     """Give the parts of a .mscz (our temporary file) their Muse Sounds. keys: the instrument key of each part in score order (quartet
     mode); None = default mode (the benchmark's sax by its MuseScore instrument id, every piano part the Grand Piano)."""
@@ -256,6 +294,9 @@ def main():
     force = '--force' in args
     if force:
         args.remove('--force')
+    piano = '--piano' in args
+    if piano:
+        args.remove('--piano')
     opt = {'--src': str(paths.CLEAN_THE_PLAY / '_full_takes'), '--out': str(paths.CLEAN_THE_PLAY_FULL_AUDIO), '--quartet': None}
     for o in list(opt):
         if o in args:
@@ -272,7 +313,11 @@ def main():
     if quartet and quartet not in QUARTETS and quartet not in QUARTET_CHAINS and quartet != 'auto':
         sys.exit(f"unknown quartet {quartet!r}; one of: {', '.join(list(QUARTETS) + list(QUARTET_CHAINS))}")
     src, out = Path(opt['--src']), Path(opt['--out'])
-    suffix = f" {quartet}" if quartet and quartet != 'auto' else ''
+    if piano:           # the Piano part alone, as a grand piano, in its own folder
+        if '--out' not in sys.argv:
+            out = out.parent / (out.name + ' Piano')
+        quartet = None
+    suffix = ' piano' if piano else (f" {quartet}" if quartet and quartet != 'auto' else '')
     files = sorted(src.glob('* full.mscz'))
     if args:
         files = [f for f in files if f.name[:-len(' full.mscz')] in args]
@@ -297,7 +342,15 @@ def main():
             if not M.mscz_to_mxl(f, tmp / f"src{i}.mxl"):
                 print(f"  not read: {f.name}")
                 continue
-            info = prep(tmp / f"src{i}.mxl", tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mscz')]] if quartet == 'auto' else quartet)
+            if piano:
+                try:
+                    info = prep_piano(tmp / f"src{i}.mxl", tmp / f"{i}.mxl")
+                except SystemExit as e:
+                    print(f"  skipped {f.name}: no Piano part" if "no Piano" in str(e) else f"  skipped: {e}")
+                    continue
+            else:
+                info = None
+            info = info or prep(tmp / f"src{i}.mxl", tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mscz')]] if quartet == 'auto' else quartet)
             keys[i] = info['keys']
             n_tempo += info['tempo_added']
             for role, key, shift, outside, plo, phi in info['lines']:
