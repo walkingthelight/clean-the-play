@@ -45,6 +45,20 @@ class Mxl(unittest.TestCase):
     def score(self):
         return ET.fromstring('<score-partwise version="4.0"><work><work-title>T</work-title></work></score-partwise>')
 
+    def test_source_line_and_page_breaks_are_dropped(self):
+        root = ET.fromstring(
+            '<score-partwise><part id="P1">'
+            '<measure number="1"><print new-system="yes"><system-layout><system-margins/></system-layout></print></measure>'
+            '<measure number="2"><print new-page="yes" new-system="yes"/></measure>'
+            '<measure number="3"><print staff-spacing="60"/></measure></part></score-partwise>')
+        text = mxl_io.score_text(root)
+        self.assertNotIn('new-system', text)
+        self.assertNotIn('new-page', text)
+        ms = ET.fromstring(text.split('?>', 1)[1].split('>', 1)[1]).findall('.//measure')
+        self.assertIsNotNone(ms[0].find('print/system-layout'))   # other layout stays
+        self.assertIsNone(ms[1].find('print'))                    # an emptied <print> goes
+        self.assertEqual(ms[2].find('print').get('staff-spacing'), '60')
+
     def test_round_trip_and_member_name(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 'x.mxl')

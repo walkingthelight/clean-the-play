@@ -1,7 +1,10 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
-## 2026-12-20 (Piano part)
+## 2026-12-20 (no source line breaks)
+### Fixed
+- Every `.mxl` the stages write now drops the source's `<print new-system>` / `new-page` marks (`mxl_io.strip_breaks`, called by `score_text`). The benchmark part is copied from a MuseScore export, and those marks came through to the `.mscz` as a fixed line break on every system. MuseScore lays the pages out itself now. Songs already delivered keep their breaks until they are run again.
+
 ### Added
 - `ctp-full-mp3 --piano` renders one MP3 of just the Piano part, as a Muse grand piano with the benchmark's opening tempo, into `_full plays Piano` as `<song> full piano.mp3`. The ordinary MP3s are not touched.
 - `ctp-full-takes` writes a `Piano` part after Rare (`piano.py`; `--no-piano` skips it): the Common chords and Rare notes on one grand staff. The notes sounding together at an onset are ranked by pitch and split in half; the higher half goes to the treble staff, the lower half to the bass staff an octave down, and an odd group gives its extra note to the treble (2 = 1+1, 3 = 2+1, 4 = 2+2); a single note is doubled, itself in the treble and an octave down in the bass. It is for notation only: `ctp-full-mp3` leaves it out, like Unique. Only georgia-on-my-mind and time-after-time have been regenerated with it so far.

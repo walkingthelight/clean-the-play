@@ -27,8 +27,22 @@ def read_root(path):
     return ET.fromstring(read_member(path)[1])
 
 
+def strip_breaks(root):
+    """Drop the system and page breaks a source export recorded (`<print new-system="yes">`). MuseScore imports each one as a fixed
+    line or page break, which shows as a formatting mark on every system; without them it lays the score out itself. A <print> left
+    with nothing in it is removed. Other layout in <print> (page or system margins) is kept."""
+    for m in root.iter('measure'):
+        for pr in m.findall('print'):
+            for k in ('new-system', 'new-page'):
+                pr.attrib.pop(k, None)
+            if not pr.attrib and len(pr) == 0:
+                m.remove(pr)
+
+
 def score_text(root, indent=True):
-    """The score as MusicXML text: declaration, DOCTYPE, the element (indented unless indent is False) and a final newline."""
+    """The score as MusicXML text: declaration, DOCTYPE, the element (indented unless indent is False) and a final newline.
+    Source line and page breaks are dropped (see strip_breaks)."""
+    strip_breaks(root)
     if indent:
         ET.indent(root, space='  ')
     return XML_DECL + DOCTYPE + ET.tostring(root, encoding='unicode') + '\n'
