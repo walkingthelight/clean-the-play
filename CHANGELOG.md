@@ -1,6 +1,12 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+## 2026-12-20 (note range and clef rule)
+### Changed
+- Notation rule for every Common / Rare / Unique staff: all notes between C2 and C6 (a staff that strays is moved by whole octaves) and plain treble/bass clefs chosen per bar to avoid ledger lines; no 8vb/8va clefs any more. `bench_notation.fit_staff` replaces `fit_clef` and runs after the benchmark matching (which compares pitches). The Piano part keeps its own grand staff. The audio export plays the staves as notated, so a moved staff sounds in its new octave.
+- Every `.mxl` written has its stored `<beam>` elements dropped (`mxl_io.reset_beams`), the file-format form of Reset Beams; the `.mscz` files already had it.
+- `--no-clef-fit` now skips the octave move and the clef choice together.
+
 ## 2026-12-20 (no source line breaks)
 ### Fixed
 - Every `.mxl` the stages write now drops the source's `<print new-system>` / `new-page` marks (`mxl_io.strip_breaks`, called by `score_text`). The benchmark part is copied from a MuseScore export, and those marks came through to the `.mscz` as a fixed line break on every system. MuseScore lays the pages out itself now. Songs already delivered keep their breaks until they are run again.

@@ -59,6 +59,13 @@ class Mxl(unittest.TestCase):
         self.assertIsNone(ms[1].find('print'))                    # an emptied <print> goes
         self.assertEqual(ms[2].find('print').get('staff-spacing'), '60')
 
+    def test_beams_are_reset_in_every_written_score(self):
+        root = ET.fromstring('<score-partwise><part id="P1"><measure number="1"><note><beam number="1">begin</beam></note>'
+                             '<note><beam number="1">end</beam></note></measure></part></score-partwise>')
+        text = mxl_io.score_text(root)
+        self.assertNotIn('<beam', text)
+        self.assertEqual(text.count('<note'), 2)
+
     def test_round_trip_and_member_name(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 'x.mxl')

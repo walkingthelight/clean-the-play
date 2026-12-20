@@ -133,24 +133,46 @@ class ClefFit(unittest.TestCase):
                 ET.SubElement(pe, 'octave').text = nt[1:]
         return p
 
-    def test_a_few_low_bars_keep_the_plain_clef(self):
-        p = self.staff([['C3']] + [['E4']] * 9)               # 1 of 10 bars needs 4 ledger lines
-        self.assertEqual(B.fit_clef(p), 0)
+    def clefs(self, p):
+        return [c.findtext('sign') for c in p.iter('clef')]
+
+    def test_a_staff_inside_c2_to_c6_stays_put_in_treble(self):
+        p = self.staff([['C4'], ['E4'], ['G4'], ['C5']])
+        self.assertEqual(B.fit_staff(p), {'octaves': 0, 'clef_changes': 0})
+        self.assertEqual(self.clefs(p), ['G'])
         self.assertIsNone(p.find('.//clef-octave-change'))
 
-    def test_many_low_bars_get_the_8vb_clef(self):
-        p = self.staff([['C3']] * 3 + [['E4']] * 7)           # 30% of the bars
-        self.assertEqual(B.fit_clef(p), -1)
-        self.assertEqual(p.findtext('.//clef-octave-change'), '-1')
+    def test_a_low_staff_gets_the_bass_clef_not_an_8vb_treble(self):
+        p = self.staff([['C3'], ['E3'], ['G2'], ['C3']])
+        self.assertEqual(B.fit_staff(p)['octaves'], 0)
+        self.assertEqual(self.clefs(p), ['F'])
+        self.assertIsNone(p.find('.//clef-octave-change'))
 
-    def test_many_high_bars_get_the_8va_clef(self):
-        p = self.staff([['E6']] * 4 + [['C5']] * 6)
-        self.assertEqual(B.fit_clef(p), 1)
-        self.assertEqual(p.findtext('.//clef-octave-change'), '1')
+    def test_the_clef_follows_the_range_without_flipping_for_one_bar(self):
+        p = self.staff([['E5']] * 3 + [['C3']] * 6)
+        self.assertEqual(B.fit_staff(p)['clef_changes'], 1)
+        self.assertEqual(self.clefs(p), ['G', 'F'])
+        q = self.staff([['E5']] * 4 + [['A3']] + [['E5']] * 4)       # A3 is a little low: not worth a change
+        self.assertEqual(B.fit_staff(q)['clef_changes'], 0)
 
-    def test_a_wide_staff_takes_the_clef_with_the_fewest_heavy_bars(self):
-        p = self.staff([['C3']] * 5 + [['E6']] * 3 + [['C5']] * 2)   # 8vb: 3 heavy bars, plain: 8, 8va: 5
-        self.assertEqual(B.fit_clef(p), -1)
+    def test_notes_outside_c2_to_c6_are_moved_by_octaves(self):
+        low = self.staff([['C1'], ['E1'], ['G1']])
+        self.assertEqual(B.fit_staff(low)['octaves'], 1)
+        self.assertEqual([n.findtext('pitch/octave') for n in low.iter('note')], ['2', '2', '2'])
+        high = self.staff([['C7'], ['B6']])
+        self.assertEqual(B.fit_staff(high)['octaves'], -1)
+        self.assertEqual([n.findtext('pitch/octave') for n in high.iter('note')], ['6', '5'])
+
+    def test_no_note_needs_more_than_two_ledger_lines_after_fitting(self):
+        for notes in ([['C2'], ['C6']], [['C1'], ['G1']], [['D2']] * 3 + [['B5']] * 3):
+            p = self.staff(notes)
+            B.fit_staff(p)
+            signs = {}
+            for m in p.findall('measure'):
+                for c in m.iter('clef'):
+                    signs['now'] = c.findtext('sign')
+                for n in m.findall('note'):
+                    self.assertLessEqual(B._ledgers(B._pos(n), signs['now']), 2)
 
 
 if __name__ == '__main__':

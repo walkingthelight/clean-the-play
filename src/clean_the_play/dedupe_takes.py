@@ -22,8 +22,8 @@ Output: three kinds of part, all bar for bar with the benchmark.
 The Common and Unique staves then hold each note as long as the benchmark's note that starts with it and uses the benchmark's note splits and ties
 (bench_notation.py; --no-bench-notation skips it). The agreed-note counts are the votes and do not change.
 
-A Common / Unique staff that needs 3+ ledger lines in 20% or more of its bars gets a treble clef with 8vb (or 8va) so the notes sit on the
-staff (pitches unchanged; bench_notation.fit_clef; --no-clef-fit skips it).
+Notation rule: a Common / Unique staff has every note between C2 and C6 (a staff that strays is moved by whole octaves) and is written in
+plain treble and bass clefs, changing clef where that saves ledger lines, never 8vb/8va (bench_notation.fit_staff; --no-clef-fit skips it).
 
 Octaves are folded: a note is its pitch class, and every note is written at its sounding pitch at or just below the benchmark note that
 sounds at that onset (so the melody stays on top), so C3 and C4 played at the same moment are one vote for C. The one exception is a take that itself
@@ -376,19 +376,19 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     common_part = staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
     chains = bench_notation.bench_chains(bp, bar_starts) if bench_match else None
-    if clef_fit:
-        bench_notation.fit_clef(common_part)
     if bench_match:
         held = bench_notation.match(bp, common_part, bar_starts, bar_lens, chains)
+    if clef_fit:                    # after the matching, which compares pitches
+        bench_notation.fit_staff(common_part)
     sc.append(common_part)
     for k in range(n_staves):
         vs = [[dict(c, pitches=c['pitches']) for c in lane] for lane in lanes[k * VOICES_PER_STAFF:(k + 1) * VOICES_PER_STAFF]] or [[]]
         up = staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell)
-        if clef_fit:
-            bench_notation.fit_clef(up)
         if bench_match:
             for k_, v_ in bench_notation.match(bp, up, bar_starts, bar_lens, chains).items():
                 held[k_] += v_
+        if clef_fit:
+            bench_notation.fit_staff(up)
         sc.append(up)
     stats.update(takes=len(takes), common_chords=len(common), unique_notes=len(unique), unique_staves=n_staves,
                  voices=len(lanes), bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'])

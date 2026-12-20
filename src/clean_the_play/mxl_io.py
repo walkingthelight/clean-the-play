@@ -39,10 +39,19 @@ def strip_breaks(root):
                 m.remove(pr)
 
 
+def reset_beams(root):
+    """Format > Reset Beams, as far as a MusicXML file can: drop every stored <beam>, so MuseScore beams the score by its time-signature
+    rules when it opens it. (The .mscz files get the same treatment in musescore.reset_beams.)"""
+    for note in root.iter('note'):
+        for b in note.findall('beam'):
+            note.remove(b)
+
+
 def score_text(root, indent=True):
     """The score as MusicXML text: declaration, DOCTYPE, the element (indented unless indent is False) and a final newline.
-    Source line and page breaks are dropped (see strip_breaks)."""
+    Source line and page breaks are dropped (see strip_breaks) and beams are reset (see reset_beams)."""
     strip_breaks(root)
+    reset_beams(root)
     if indent:
         ET.indent(root, space='  ')
     return XML_DECL + DOCTYPE + ET.tostring(root, encoding='unicode') + '\n'

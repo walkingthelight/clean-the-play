@@ -259,38 +259,97 @@ def match(bench, part, bar_starts, bar_lens, chains=None):
     return stats
 
 
-EXTENSIVE_LEDGER = 3          # a note on or beyond the 3rd ledger line is "extensive"
-EXTENSIVE_SHARE = 0.20        # clef is changed when at least this share of the bars has such a note
+NOTE_MIN, NOTE_MAX = 36, 84          # the note range rule: C2 .. C6 (MIDI)
+CLEF_CHANGE_COST = 4.0               # a clef change costs this many ledger-line units, so the clef does not flip back and forth
+_PC = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+_BOTTOM = {'G': 2, 'F': -10}         # bottom staff line as diatonic steps above C4: E4 (treble), G2 (bass)
 
 
-def _ledgers(pos):
-    """Ledger lines a note needs on a treble staff; pos = diatonic steps above C4 as written (E4 = 2 is the bottom line, F5 = 10 the top)."""
-    if pos >= 12:
-        return (pos - 12) // 2 + 1
-    if pos <= 0:
-        return (0 - pos) // 2 + 1
+def _midi(n):
+    p = n.find('pitch')
+    return 12 * (int(p.findtext('octave')) + 1) + _PC[p.findtext('step')] + int(float(p.findtext('alter') or 0))
+
+
+def _pos(n):
+    return LETTER_INDEX[n.findtext('pitch/step')] + 7 * (int(n.findtext('pitch/octave')) - 4)
+
+
+def _ledgers(pos, sign='G'):
+    """Ledger lines a note needs; pos = diatonic steps above C4 as written. Treble: E4 = 2 is the bottom line, F5 = 10 the top; bass: G2 = -10 / A3 = -2."""
+    bottom = _BOTTOM[sign]
+    if pos <= bottom - 2:
+        return (bottom - pos) // 2
+    if pos >= bottom + 10:
+        return (pos - bottom - 8) // 2
     return 0
 
 
-def fit_clef(part):
-    """Pick the treble clef for a staff so it avoids ledger lines: plain, 8vb (written an octave up) or 8va (an octave down).
-    The clef only changes how the staff is written; the notes' pitches are untouched. A staff keeps the plain clef when fewer than
-    EXTENSIVE_SHARE of its bars have a note on EXTENSIVE_LEDGER or more ledger lines; otherwise it takes the clef with the fewest such
-    bars (ties go to plain, then 8vb). Edits the first <clef> in place; returns the clef octave change used (0, -1 or 1)."""
-    bars = part.findall('measure')
-    pos = [[LETTER_INDEX[n.findtext('pitch/step')] + 7 * (int(n.findtext('pitch/octave')) - 4) for n in m.findall('note') if n.find('pitch') is not None]
-           for m in bars]
+def _clef_path(bars):
+    """'G' (treble) or 'F' (bass) for each bar: the fewest ledger lines overall, a cost for every change; empty bars keep the clef before."""
+    signs = ('G', 'F')
+    cost = lambda ps, c: sum(_ledgers(p, c) ** 1.5 for p in ps)       # noqa: E731
+    if not bars:
+        return []
+    best, back = [{c: cost(bars[0], c) for c in signs}], [{}]
+    for ps in bars[1:]:
+        row, bp = {}, {}
+        for c in signs:
+            prev = min(signs, key=lambda q: best[-1][q] + (0 if q == c else CLEF_CHANGE_COST))
+            row[c] = best[-1][prev] + (0 if prev == c else CLEF_CHANGE_COST) + cost(ps, c)
+            bp[c] = prev
+        best.append(row)
+        back.append(bp)
+    path = [min(signs, key=lambda c: best[-1][c])]
+    for i in range(len(bars) - 1, 0, -1):
+        path.append(back[i][path[-1]])
+    return path[::-1]
 
-    def heavy(shift):                                        # shift in octaves of the written position: 8vb writes notes 1 octave up
-        return sum(1 for ps in pos if any(_ledgers(p + 7 * shift) >= EXTENSIVE_LEDGER for p in ps))
-    if not bars or heavy(0) < EXTENSIVE_SHARE * len(bars):
-        return 0
-    shift = min((0, 1, -1), key=lambda s: (heavy(s), s != 0, s < 0))      # written position shift: 1 = 8vb clef, -1 = 8va clef
-    clef = part.find('.//clef')
-    if clef is None:
-        return 0
-    for x in clef.findall('clef-octave-change'):
-        clef.remove(x)
-    if shift:
-        ET.SubElement(clef, 'clef-octave-change').text = str(-shift)
-    return -shift
+
+_BEFORE_CLEF = ('divisions', 'key', 'time', 'staves', 'part-symbol', 'instruments')
+
+
+def _put_clef(measure, sign):
+    at = measure.find('attributes')
+    if at is None:
+        at = ET.Element('attributes')
+        measure.insert(0, at)
+    for c in at.findall('clef'):
+        at.remove(c)
+    idx = 0
+    for i, ch in enumerate(list(at)):
+        if ch.tag in _BEFORE_CLEF:
+            idx = i + 1
+    c = ET.Element('clef')
+    ET.SubElement(c, 'sign').text = sign
+    ET.SubElement(c, 'line').text = '2' if sign == 'G' else '4'
+    at.insert(idx, c)
+
+
+def fit_staff(part):
+    """The notation rule for a staff: every note between C2 and C6, written in a plain treble or bass clef (never 8vb/8va), so no note
+    needs more than two ledger lines. A staff that strays outside C2..C6 is moved by whole octaves (the fewest notes outside, then the
+    smallest move); then each bar gets the treble or bass clef that needs the fewest ledger lines, with a cost for every change so the
+    clef does not flip back and forth. Edits the part in place. Returns {'octaves': octaves moved, 'clef_changes': changes after the
+    first bar}. Run it after the benchmark matching, which compares pitches. A part on more than one staff is left alone."""
+    if part.find('.//staves') is not None and part.findtext('.//staves') not in (None, '1'):
+        return {'octaves': 0, 'clef_changes': 0}
+    bars = part.findall('measure')
+    pitched = [[n for n in m.findall('note') if n.find('pitch') is not None] for m in bars]
+    midis = [_midi(n) for ns in pitched for n in ns]
+
+    def outside(s):
+        return sum(1 for m in midis if not NOTE_MIN <= m + 12 * s <= NOTE_MAX)
+    octaves = min(range(-4, 5), key=lambda s: (outside(s), abs(s))) if midis else 0
+    if octaves:
+        for ns in pitched:
+            for n in ns:
+                o = n.find('pitch/octave')
+                o.text = str(int(o.text) + octaves)
+    path = _clef_path([[_pos(n) for n in ns] for ns in pitched])
+    prev, changes = None, 0
+    for m, sign in zip(bars, path):
+        if sign != prev:
+            _put_clef(m, sign)
+            changes += prev is not None
+            prev = sign
+    return {'octaves': octaves, 'clef_changes': changes}

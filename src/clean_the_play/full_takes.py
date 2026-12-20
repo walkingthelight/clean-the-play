@@ -24,8 +24,8 @@ once); 0 = exact onsets only. Unique notes keep their own onset.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
 Rare reads like an instrument part: Common plus the Rare notes. Each visible rest in the first Rare staff is replaced by Common's notes
 and rests over the same time when that fits whole (see fill_rare: nothing in Rare is cut, moved or changed). --no-rare-fill leaves the Rare
-staff as voted. A Common / Rare / Unique staff that needs 3+ ledger lines in 20% or more of its bars gets a treble clef with 8vb (or 8va) so
-the notes sit on the staff (pitches unchanged; bench_notation.fit_clef; --no-clef-fit skips it). Then Common, Rare and Unique hold their notes as long as the benchmark's and are written with the benchmark's note splits and
+staff as voted. Notation rule: a Common / Rare / Unique staff has every note between C2 and C6 (a staff that strays is moved by whole octaves) and is
+written in plain treble and bass clefs, changing clef where that saves ledger lines, never 8vb/8va (bench_notation.fit_staff; --no-clef-fit skips it). Then Common, Rare and Unique hold their notes as long as the benchmark's and are written with the benchmark's note splits and
 ties (bench_notation.py); --no-bench-notation skips that. The Common / Rare / Unique counts (and the tally) are the votes, not the filled staff.
 """
 import glob
@@ -284,11 +284,11 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     chains = bench_notation.bench_chains(bp, bar_starts) if bench_match else None
 
     def match(p):
-        if clef_fit:
-            clefs[p.get('id')] = bench_notation.fit_clef(p)
         if bench_match:
             for k_, v_ in bench_notation.match(bp, p, bar_starts, bar_lens, chains).items():
                 held[k_] += v_
+        if clef_fit:                    # after the matching, which compares pitches: octaves and clefs are the last word
+            clefs[p.get('id')] = bench_notation.fit_staff(p)
     pid = 3
     fill = None
     for lanes, n in ((r_lanes, r_n), (u_lanes, u_n)):
@@ -444,9 +444,13 @@ def write_tally(path, common_at, rare_at, tol, fold=True):
 
 
 def clef_note(clefs):
-    """'; clefs: P2 8vb, P3 8vb' for the staves that got a changed clef, else ''."""
-    ch = [f"{k} {'8vb' if v < 0 else '8va'}" for k, v in clefs.items() if v]
-    return f"; clefs: {', '.join(ch)}" if ch else ''
+    """'; notation: P2 +1 octave, P3 2 clef changes' for the staves that were moved or changed clef, else ''."""
+    ch = []
+    for k, v in clefs.items():
+        bits = ([f"{v['octaves']:+d} octave"] if v['octaves'] else []) + ([f"{v['clef_changes']} clef changes"] if v['clef_changes'] else [])
+        if bits:
+            ch.append(f"{k} {', '.join(bits)}")
+    return f"; notation: {'; '.join(ch)}" if ch else ''
 
 
 def main():
