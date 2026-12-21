@@ -1,6 +1,15 @@
 # Changelog
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
+
+## 2026-12-20 (version 2: Common and Rare live on the Piano part)
+Version 1 is git tag `v1` (the commit before the Piano part existed: benchmark, Common, Rare, Unique staves).
+### Changed
+- `ctp-full-takes` now writes benchmark, Piano, Unique. Common and Rare have no staves of their own; their notes are on the Piano grand staff with the split already committed (higher half treble, lower half bass an octave down, odd extra note in the treble, a lone note doubled). The benchmark and Unique staves are as before. `--no-piano` writes the version 1 layout (Common, Rare, no Piano part). The Rare-from-Common fill only applies to that layout.
+- The delivered `.mscz` has the Piano part on the Muse Sounds Grand Piano (`musescore.set_piano_sound` writes it into audiosettings.json).
+- `ctp-full-mp3` default (benchmark + Piano) no longer picks a sax by range: the benchmark keeps the instrument its file has (`MS_INSTRUMENTS` maps it to a Muse Sound; one with no Muse Sound here is reported and left on MuseScore's default). `--benchmark KEY` overrides it, only when asked for.
+- `ctp-full-mp3`: on a version 2 score the Piano part is played (benchmark sax over a grand piano); the old Common/Rare score with a Piano part still drops the Piano so nothing doubles. `--quartet` needs the three separate lines, so a version 2 score is skipped with a message (use `--no-piano`).
+
 ## 2026-12-20 (note range and clef rule)
 ### Changed
 - Notation rule for every Common / Rare / Unique staff: all notes between C2 and C6 (a staff that strays is moved by whole octaves) and plain treble/bass clefs chosen per bar to avoid ledger lines; no 8vb/8va clefs any more. `bench_notation.fit_staff` replaces `fit_clef` and runs after the benchmark matching (which compares pitches). The Piano part keeps its own grand staff. The audio export plays the staves as notated, so a moved staff sounds in its new octave.

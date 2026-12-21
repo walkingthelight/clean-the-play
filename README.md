@@ -22,8 +22,9 @@ against that frame instead of being cleaned up or lost.
   rest. Restarts and pauses split a play into separate takes.
 - **A deduplicated score per play.** The notes the takes agree on are written once (*Common*); everything else is kept apart
   (*Unique*).
-- **A combined score per song** from every play: *Common*, *Rare* and *Unique* staves, with the Rare staff written out as a real
-  part, plus a spreadsheet tally.
+- **A combined score per song** from every play: the benchmark, a *Piano* part and the *Unique* staves, plus a spreadsheet tally.
+  The Piano part is where the *Common* (50% of takes or more) and *Rare* (20 to 49%) notes end up, on one grand staff that plays as
+  the Muse Sounds Grand Piano. (`--no-piano` gives the older layout with Common and Rare on their own staves; it is git tag `v1`.)
 - **Audio** of the combined score with Muse Sounds instruments (optional, needs MuseScore 4).
 - **A report** of how each bar was read, including the wrong notes it found.
 
@@ -80,18 +81,18 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | | | `mxl_io`, `music_core` | Shared by every stage: reading and writing `.mxl` files, and the pitch tables, note values and MusicXML note builders |
 | | | `bench_convert` | Converts `.mscz` benchmarks to `.mxl` with MuseScore 4 (cached) |
 | Deduplicate | `ctp-dedupe` | `dedupe_takes` | Within one play: Common (agreed notes) and Unique staves, octaves folded to the benchmark |
-| Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one `.mscz` score (standard style, beams reset; export an `.mxl` from it if you need one): Common (50% of takes or more), Rare (20 to 49%), Unique; `--tally` writes an Excel row per song |
+| Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one `.mscz` score (standard style, beams reset; export an `.mxl` from it if you need one): benchmark, Piano (Common 50% of takes or more and Rare 20 to 49%, one grand staff), Unique; `--tally` writes an Excel row per song |
 | | | `bench_notation` | Makes Common, Rare and Unique hold notes as long as the melody and write them with its splits and ties; keeps every staff inside C2-C6 (moving it by octaves if needed) and picks treble or bass clefs per bar to avoid ledger lines, never 8vb/8va |
-| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody as a saxophone, or the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
+| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody as a saxophone over the Piano part, or (older `--no-piano` scores only) the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
 | Utilities | `ctp-unroll` | `unroll_benchmark` | Writes a rolled benchmark out in playing order, to check it by eye |
 
 Each module's docstring lists its options; run any of them as `python3 -m clean_the_play.<module>`.
 
 ## Audio quartet presets
 
-`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out, so three lines are heard: the
-benchmark, Common and Rare. By default the benchmark is a tenor sax (alto or soprano if the melody climbs above it) and Common and Rare
-share a grand piano. With `--quartet NAME` the three lines go to instruments from a preset quartet instead. It needs MuseScore 4 with
+`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out. By default the benchmark plays on the instrument its own file has and the Piano part is the Muse Sounds grand piano; `--benchmark alto` (any key from the instrument table) overrides the benchmark's instrument. A quartet needs three separate lines, so
+`--quartet NAME` only works on a score made with `ctp-full-takes --no-piano` (benchmark, Common, Rare); it gives those three lines
+instruments from a preset quartet. It needs MuseScore 4 with
 the Muse Sounds packs.
 
 ```bash

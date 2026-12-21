@@ -10,8 +10,9 @@ SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-d
 Input: every stacked transcript of the song in _transcripts/ and _transcripts/_best/ ("<song> <YYMMDD>[_n].mxl"). All must share
 the benchmark's bars. Every take of every file (Scrap staves too) is one take, as in dedupe_takes.py.
 
-Output (bar for bar with the benchmark): benchmark, then (after Rare) a Piano part: Common and Rare together on one grand staff, the notes at each onset split in half by pitch,
-the lower half on the bass staff an octave down (piano.py; --no-piano leaves it out; the audio export leaves it out too),
+Output (bar for bar with the benchmark), version 2: benchmark, then a Piano part, then the Unique staves. The Piano part is where Common and Rare end up: they have no staves
+of their own. It is one grand staff (the Muse Sounds Grand Piano), the notes at each onset split in half by pitch, the lower half on the bass staff an octave down (piano.py).
+--no-piano gives the version 1 layout instead (git tag v1): benchmark, Common, Rare, Unique staves, no Piano part. Below, "Common" and "Rare" name the tiers,
 then
   * Common: notes (onset, pitch) that at least --common (default 50%) of the takes that played the bar have. Length = median.
   * Rare:   notes with at least --rare (default 20%) but under --common. Length = median.
@@ -263,7 +264,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
         sp = copy.deepcopy(first_sp)
         sp.set('id', 'P1')
         pl.append(sp)
-    names = (['Common'] + ['Rare' if r_n == 1 else f"Rare {k + 1}" for k in range(r_n)]
+    names = ((['Piano'] if piano else ['Common'] + ['Rare' if r_n == 1 else f"Rare {k + 1}" for k in range(r_n)])
              + ['Unique' if u_n == 1 else f"Unique {k + 1}" for k in range(u_n)])
     for k, nm in enumerate(names, 2):
         sp = ET.SubElement(pl, 'score-part')
@@ -276,8 +277,10 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     bp = copy.deepcopy(bench_part)
     bp.set('id', 'P1')
     sc.append(bp)
-    common_part = dt.staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
-    sc.append(common_part)
+    common_part = None
+    if not piano:
+        common_part = dt.staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
+        sc.append(common_part)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
 
     clefs = {}
@@ -289,22 +292,9 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
                 held[k_] += v_
         if clef_fit:                    # after the matching, which compares pitches: octaves and clefs are the last word
             clefs[p.get('id')] = bench_notation.fit_staff(p)
-    pid = 3
+    pid = 2 if piano else 3                       # version 2: benchmark, Piano (P2), Unique...; version 1 layout: benchmark, Common, Rare..., Unique...
     fill = None
-    for lanes, n in ((r_lanes, r_n), (u_lanes, u_n)):
-        for k in range(n):
-            vs = [list(l) for l in lanes[k * dt.VOICES_PER_STAFF:(k + 1) * dt.VOICES_PER_STAFF]] or [[]]
-            part = dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell)
-            if rare_fill and pid == 3:                        # only the first Rare staff is filled from Common
-                fill = fill_rare(common_part, part)
-            match(part)
-            sc.append(part)
-            pid += 1
-    stats.update(takes=len(takes), common_chords=len(common), rare_notes=len(rare), unique_notes=len(unique),
-                 rare_staves=r_n, unique_staves=u_n)
-    match(common_part)
-    stats['clefs'] = clefs
-    if piano:                       # Common + Rare on one grand staff, placed after the last Rare staff
+    if piano:                       # Common + Rare on one grand staff, right after the benchmark; they have no staves of their own
         t_notes, b_notes = piano_mod.split_notes(common, rare)
         halves, over = [], 0
         for notes in (t_notes, b_notes):
@@ -314,18 +304,23 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
             if bench_match:
                 bench_notation.match(bp, half, bar_starts, bar_lens, chains)
             halves.append(half)
-        grand = piano_mod.join(f"P{pid}", halves[0], halves[1], bar_lens)
-        sp = ET.Element('score-part')
-        sp.set('id', f"P{pid}")
-        ET.SubElement(sp, 'part-name').text = 'Piano'
-        mi = ET.SubElement(sp, 'midi-instrument')
-        mi.set('id', f"P{pid}-I1")
-        ET.SubElement(mi, 'midi-channel').text = '2'
-        ET.SubElement(mi, 'midi-program').text = '1'
-        after = 2 + r_n                                   # score-parts: benchmark, Common, Rare..., then Unique...
-        pl.insert(after, sp)
-        sc.insert(list(sc).index(sc.findall('part')[after - 1]) + 1, grand)
+        sc.append(piano_mod.join('P2', halves[0], halves[1], bar_lens))
         stats.update(piano_treble=len(t_notes), piano_bass=len(b_notes), piano_lanes_over=over)
+        pid = 3
+    for lanes, n in (((), 0) if piano else (r_lanes, r_n), (u_lanes, u_n)):
+        for k in range(n):
+            vs = [list(l) for l in lanes[k * dt.VOICES_PER_STAFF:(k + 1) * dt.VOICES_PER_STAFF]] or [[]]
+            part = dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell)
+            if rare_fill and not piano and pid == 3:                        # only the first Rare staff is filled from Common
+                fill = fill_rare(common_part, part)
+            match(part)
+            sc.append(part)
+            pid += 1
+    stats.update(takes=len(takes), common_chords=len(common), rare_notes=len(rare), unique_notes=len(unique),
+                 rare_staves=0 if piano else r_n, unique_staves=u_n)
+    if common_part is not None:
+        match(common_part)
+    stats['clefs'] = clefs
     stats.update(bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'], bench_skipped=held['skipped'])
     if fill:
         stats.update(rare_rests=fill['rests'], rare_rests_filled=fill['filled'], rare_filled_notes=fill['notes'])
@@ -370,6 +365,8 @@ def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=Tru
         dt.write_mxl(sc, mxl)
         if not musescore.mxl_to_mscz(mxl, out, tmp):
             raise SystemExit(f"MuseScore made no .mscz for {song}")
+        if piano:
+            musescore.set_piano_sound(out)      # the Piano part plays as the Muse Sounds Grand Piano
     stats['unchanged'] = False
     stats['files'] = len(files)
     return out, stats

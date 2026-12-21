@@ -167,12 +167,21 @@ class EndToEnd(unittest.TestCase):
         z = zipfile.ZipFile(out)
         mscx = z.read(next(n for n in z.namelist() if n.endswith('.mscx'))).decode('utf-8')
         import re
-        self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Common', 'Rare', 'Piano', 'Unique'])
-        self.assertEqual(re.findall(r'<Part id=', mscx).__len__(), 5)
+        self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Piano', 'Unique'])     # version 2: Common and Rare are on the Piano part
+        self.assertEqual(re.findall(r'<Part id=', mscx).__len__(), 3)
+        audio = z.read('audiosettings.json').decode('utf-8')
+        self.assertEqual((audio.count('"museName": "Grand Piano"'), audio.count('"partId"')), (1, 1))     # only the Piano part is set
         self.assertNotIn('<BeamMode>', mscx)                          # beams reset
         self.assertNotIn('8vb', mscx)                                 # --no-clef-fit: plain treble everywhere
         # bar 1: C by 3 of 4 takes is Common, E by 1 of 4 (25%) is Rare; bar 2: D by all
         self.assertEqual((st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 1, 0))
+
+    def test_no_piano_gives_the_version_1_layout(self):
+        out, st = F.full_takes('song', self.files, os.path.join(self.d, 'out'), clef_fit=False, piano=False)
+        z = zipfile.ZipFile(out)
+        mscx = z.read(next(n for n in z.namelist() if n.endswith('.mscx'))).decode('utf-8')
+        import re
+        self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Common', 'Rare', 'Unique'])
 
     def test_tally_matches_the_file(self):
         t = F.tally(self.files, 0.5, 0.2, 1)

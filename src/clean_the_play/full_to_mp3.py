@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """MP3 of each "<song> full.mscz" with the Unique staves left out, played by Muse Sounds instruments.
 
-Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--piano] [--quartet NAME] [--src DIR] [--out DIR] [--force]
+Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--piano] [--benchmark INSTRUMENT] [--quartet NAME] [--src DIR] [--out DIR] [--force]
 Default: every "* full.mscz" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
 An MP3 is skipped when it exists and is newer than its "full.mscz" (a score rewritten with the same music keeps its date, see
 mxl_io.pack), so only songs whose music changed are rendered again; --force renders them all. Changing a song's family in the
 assignment file does not change its MP3's date: name the song with --force. The source .mxl files are only read.
 
 --piano: instead, one MP3 of just the Piano part (the grand staff) as a Muse grand piano, "<song> full piano.mp3" in the audio folder's sibling
-"_full plays Piano" (paths.CLEAN_THE_PLAY_FULL_AUDIO + " Piano"). The ordinary MP3s are never touched. Without --piano the Piano part is always left out.
+"_full plays Piano" (paths.CLEAN_THE_PLAY_FULL_AUDIO + " Piano"). The ordinary MP3s are never touched. Without --piano a version 1 file's Piano part is left out (it doubles Common and Rare); a version 2 file's Piano part is what plays.
 
 Two modes
-- Default: the benchmark is a Tenor Sax (Alto when its melody goes above the tenor's range, Soprano above the alto's); Common and Rare
-  are the Grand Piano. A benchmark with no tempo at the start plays at quarter = 80.
+- Default: the benchmark plays on the instrument its own file has (no range-based choice any more); the Piano part (Common and Rare,
+  version 2) or the Common and Rare staves (version 1) are the Muse Sounds Grand Piano. --benchmark INSTRUMENT (a key of INSTRUMENTS,
+  e.g. alto) overrides the benchmark's instrument, only when asked for. A benchmark with no tempo at the start plays at quarter = 80.
 - --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them). Family names pick the default quartet of a
   family: `sax` = satb-sax, or ssaa-sax-brass (euphonium for the baritone) when satb-sax leaves notes out of range; `winds` = ssaa-woodwind;
   `strings` = satb-strings; `brass` = ttbb-brass. `--quartet auto` reads each song's family from quartet_assignment.csv
@@ -178,16 +179,22 @@ def is_stale(mxl, mp3):
     return not mp3.exists() or mp3.stat().st_size == 0 or mp3.stat().st_mtime < mxl.stat().st_mtime
 
 
-def prep(src, dst, quartet=None):
+def prep(src, dst, quartet=None, bench_key=None):
     """Write a copy of a full .mxl without its Unique staves, with its instruments set, and quarter = 80 in bar 1 if it has no tempo there.
-    Default mode: benchmark a Tenor Sax (Alto above the tenor's range, Soprano above the alto's), Common and Rare left as piano.
+    Default mode: the benchmark keeps the instrument its file has (bench_key overrides it), Common and Rare (version 1) or the Piano part (version 2) left as piano.
     quartet=<name>: instruments from assign(). Returns dict(lo, hi, tempo_added, lines=[(role, key, shift, outside, lo, hi)], keys=[the
     instrument key of each part in score order, or None for the default mode])."""
     raw = mxl_io.read_member(src)[1].decode('utf-8')
     head = raw[:raw.index('<score-partwise')]
     root = ET.fromstring(raw[raw.index('<score-partwise'):])
     pl = root.find('part-list')
-    drop = {sp.get('id') for sp in pl.findall('score-part') if (sp.findtext('part-name') or '').startswith(('Unique', 'Piano'))}
+    names = [sp.findtext('part-name') or '' for sp in pl.findall('score-part')]
+    old_lines = any(n.startswith('Common') for n in names)      # version 1 layout: Common / Rare staves; its Piano part would double them
+    if quartet and not old_lines:
+        raise SystemExit(f"{os.path.basename(str(src))} has no Common and Rare staves (version 2 puts them on the Piano part); "
+                         "regenerate it with ctp-full-takes --no-piano for a quartet")
+    drop = {sp.get('id') for sp in pl.findall('score-part')
+            if (sp.findtext('part-name') or '').startswith('Unique') or (old_lines and sp.findtext('part-name') == 'Piano')}
     for sp in list(pl.findall('score-part')):
         if sp.get('id') in drop:
             pl.remove(sp)
@@ -211,10 +218,9 @@ def prep(src, dst, quartet=None):
             plo, phi = pitch_range(parts[sp.get('id')])
             line_info.append((role, key, shift, outside, plo, phi))
             keys.append(key)
-    else:
-        key = 'soprano' if hi is not None and hi > INSTRUMENTS['alto'][1][1] else ('alto' if hi is not None and hi > INSTRUMENTS['tenor'][1][1] else 'tenor')
-        set_instrument(scores[0], key, 1)                       # P1: the benchmark
-        line_info.append(('benchmark', key, 0, n_outside(pitches_of(bench), key), lo, hi))
+    elif bench_key:                                             # an explicit override of the benchmark's instrument
+        set_instrument(scores[0], bench_key, 1)                 # P1: the benchmark
+        line_info.append(('benchmark', bench_key, 0, n_outside(pitches_of(bench), bench_key), lo, hi))
     m1 = bench.find('measure')
     has_tempo = m1.find('.//metronome') is not None or any(s.get('tempo') for s in m1.iter('sound'))
     if not has_tempo:
@@ -265,9 +271,18 @@ def prep_piano(src, dst):
     return dict(lo=None, hi=None, tempo_added=tempo is None, lines=[], keys=None, quartet=None)
 
 
-def set_sounds(mscz, keys=None):
+# MuseScore instrument ids (as the temporary .mscz names them) -> INSTRUMENTS keys, for a benchmark that keeps its own instrument.
+MS_INSTRUMENTS = {'soprano-saxophone': 'soprano', 'alto-saxophone': 'alto', 'tenor-saxophone': 'tenor', 'baritone-saxophone': 'baritone',
+                  'violin': 'violin', 'viola': 'viola', 'violoncello': 'cello', 'contrabass': 'bass', 'flute': 'flute', 'oboe': 'oboe',
+                  'english-horn': 'english-horn', 'bassoon': 'bassoon', 'euphonium': 'euphonium', 'trumpet': 'trumpet',
+                  'bass-trombone': 'bass-trombone'}
+
+
+def set_sounds(mscz, keys=None, bench_key=None):
     """Give the parts of a .mscz (our temporary file) their Muse Sounds. keys: the instrument key of each part in score order (quartet
-    mode); None = default mode (the benchmark's sax by its MuseScore instrument id, every piano part the Grand Piano)."""
+    mode); None = default mode: every piano part is the Grand Piano; the first part (the benchmark) keeps the instrument its file has,
+    played by that instrument's Muse Sound (bench_key plays it as that INSTRUMENTS key instead). A benchmark instrument with no Muse Sound
+    here is left on MuseScore's default sound. Returns (number of tracks, the benchmark's instrument id when it got no Muse Sound else None)."""
     with zipfile.ZipFile(mscz) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
     mscx = next(d for i, d in items if i.filename.endswith('.mscx')).decode('utf-8')
@@ -275,9 +290,15 @@ def set_sounds(mscz, keys=None):
     if keys is not None:
         chosen = {pid: (iid, muse_entry(k)) for (pid, iid), k in zip(parts.items(), keys)}
     else:
-        sax = {'soprano-saxophone': 'soprano', 'alto-saxophone': 'alto', 'tenor-saxophone': 'tenor'}
-        chosen = {pid: (iid, M.MUSE_GRAND_PIANO if 'piano' in iid else muse_entry(sax[iid])) for pid, iid in parts.items()
-                  if 'piano' in iid or iid in sax}
+        chosen, bench_id = {}, None
+        for n, (pid, iid) in enumerate(parts.items()):
+            k = (bench_key or MS_INSTRUMENTS.get(iid)) if n == 0 else None      # the benchmark is the first part
+            if k:
+                chosen[pid] = (iid, muse_entry(k))
+            elif 'piano' in iid:
+                chosen[pid] = (iid, M.MUSE_GRAND_PIANO)
+            elif n == 0:
+                bench_id = iid
     tracks = [{'in': entry, 'instrumentId': iid, 'partId': pid,
                'out': {'auxSends': [{'active': True, 'signalAmount': 0.15}, {'active': True, 'signalAmount': 0.3}],
                        'balance': 0, 'fxChain': {}, 'volumeDb': 0}} for pid, (iid, entry) in chosen.items()]
@@ -286,7 +307,7 @@ def set_sounds(mscz, keys=None):
     with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
         for i, d in items:
             z.writestr(i.filename, settings if i.filename == 'audiosettings.json' else d)
-    return len(tracks)
+    return len(tracks), (bench_id if keys is None else None)
 
 
 def main():
@@ -297,13 +318,16 @@ def main():
     piano = '--piano' in args
     if piano:
         args.remove('--piano')
-    opt = {'--src': str(paths.CLEAN_THE_PLAY / '_full_takes'), '--out': str(paths.CLEAN_THE_PLAY_FULL_AUDIO), '--quartet': None}
+    opt = {'--src': str(paths.CLEAN_THE_PLAY / '_full_takes'), '--out': str(paths.CLEAN_THE_PLAY_FULL_AUDIO), '--quartet': None, '--benchmark': None}
     for o in list(opt):
         if o in args:
             k = args.index(o)
             opt[o] = args[k + 1] if k + 1 < len(args) else sys.exit(f"{o} needs a value")
             del args[k:k + 2]
     quartet = opt['--quartet']
+    bench_key = opt['--benchmark']
+    if bench_key and bench_key not in INSTRUMENTS:
+        sys.exit(f"unknown instrument {bench_key!r} for --benchmark; one of: {', '.join(INSTRUMENTS)}")
     if quartet == 'list':
         for q, slots in QUARTETS.items():
             print(f"{q:16} {' > '.join(INSTRUMENTS[s][0] for s in slots)}")
@@ -350,7 +374,11 @@ def main():
                     continue
             else:
                 info = None
-            info = info or prep(tmp / f"src{i}.mxl", tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mscz')]] if quartet == 'auto' else quartet)
+            try:
+                info = info or prep(tmp / f"src{i}.mxl", tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mscz')]] if quartet == 'auto' else quartet, bench_key)
+            except SystemExit as e:
+                print(f"  skipped {f.name}: {e}")
+                continue
             keys[i] = info['keys']
             n_tempo += info['tempo_added']
             for role, key, shift, outside, plo, phi in info['lines']:
@@ -367,7 +395,9 @@ def main():
             if not mscz.exists():
                 print(f"  not converted: {f.name}")
                 continue
-            set_sounds(mscz, keys[i])
+            _, no_sound = set_sounds(mscz, keys[i], bench_key)
+            if no_sound:
+                notes.append(f"{f.stem}: the benchmark's instrument ({no_sound}) has no Muse Sound here; MuseScore's default sound plays it (name one with --benchmark)")
             jobs2.append((mscz, tmp / f"{i}.mp3"))
             made.append((i, f))
         M.run_jobs(jobs2, tmp / 'jobs2.json')

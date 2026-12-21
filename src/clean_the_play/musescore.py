@@ -52,6 +52,29 @@ def set_sound(mscz):
             z.writestr(i.filename, settings if i.filename == 'audiosettings.json' else d)
 
 
+def part_names(mscx_text):
+    """{part id: part name} read from the score XML (the part's <trackName>)."""
+    import re
+    return {m.group(1): m.group(2) for m in re.finditer(r'<Part id="([^"]+)">.*?<trackName>([^<]*)</trackName>', mscx_text, re.S)}
+
+
+def set_piano_sound(mscz, name='Piano'):
+    """Give the part called `name` the Muse Sounds Grand Piano in a .mscz's audiosettings.json (in place); every other part keeps
+    MuseScore's default sound. Returns True when such a part was found."""
+    with zipfile.ZipFile(mscz) as z:
+        items = [(i, z.read(i.filename)) for i in z.infolist()]
+    mscx = next(d for i, d in items if i.filename.endswith('.mscx')).decode('utf-8')
+    names = part_names(mscx)
+    ids = {pid: iid for pid, iid in part_instruments(mscx).items() if names.get(pid) == name}
+    if not ids:
+        return False
+    settings = audiosettings(ids).encode('utf-8')
+    with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
+        for i, d in items:
+            z.writestr(i.filename, settings if i.filename == 'audiosettings.json' else d)
+    return True
+
+
 def run_jobs(jobs, job_file):
     job_file.write_text(json.dumps([{'in': str(a), 'out': str(b)} for a, b in jobs]))
     subprocess.run([str(MSCORE), '-j', str(job_file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
