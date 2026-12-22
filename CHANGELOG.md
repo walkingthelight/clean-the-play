@@ -2,6 +2,11 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-22 (version 2.1.4: the melody mf, the piano mp)
+### Added
+- `ctp-full-takes` marks the benchmark *mf* and the Piano part *mp* at the start (`MELODY_DYNAMIC`, `PIANO_DYNAMIC`), and the MP3 follows the marks. A benchmark with a dynamic in its first bar keeps its own. Measured on three songs, this moves the melody about 5 dB forward against the piano.
+- `ctp-sax-benchmarks` marks every benchmark file *mf* at the start of its melody, two-staff ones included.
+
 ## 2026-12-22 (version 2.1.3: soprano sax for high melodies)
 ### Changed
 - Soprano sax is the last choice after alto, tenor and baritone, in `ctp-sax-benchmarks` and `ctp-full-mp3`: it is used only when the other three leave notes out of range and it does not. The Muse Sounds soprano plays every note from MIDI 56 to 89; the alto is silent from 84 up.

@@ -54,6 +54,7 @@ NAME_RE = re.compile(r'^(?P<song>.+?) (?P<date>\d{6})(?:_(?P<n>\d+))?\.mxl$')
 
 
 MAX_PLAYS = 5             # a combined score uses the song's most recent plays, at most this many
+MELODY_DYNAMIC, PIANO_DYNAMIC = 'mf', 'mp'     # at the start of the benchmark and of the Piano part, so the melody is heard over the piano
 SAME_TIME = 0.05          # s: two plays with the same pitches in order and every onset this close are one recording
 
 
@@ -318,6 +319,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
         ET.SubElement(mi, 'midi-program').text = '1'
     bp = copy.deepcopy(bench_part)
     bp.set('id', 'P1')
+    mxl_io.mark_dynamic(bp, MELODY_DYNAMIC)
     sc.append(bp)
     common_part = None
     if not piano:
@@ -347,6 +349,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
                 bench_notation.match(bp, half, bar_starts, bar_lens, chains)
             halves.append(half)
         sc.append(piano_mod.join('P2', halves[0], halves[1], bar_lens, div))
+        mxl_io.mark_dynamic(sc[-1], PIANO_DYNAMIC)
         stats.update(piano_treble=len(t_notes), piano_bass=len(b_notes), piano_lanes_over=over)
         pid = 3
     for lanes, n in (((), 0) if piano else (r_lanes, r_n), (u_lanes, u_n)):

@@ -27,6 +27,21 @@ def read_root(path):
     return ET.fromstring(read_member(path)[1])
 
 
+def mark_dynamic(part, mark):
+    """Put a dynamic ('mf') at the start of a MusicXML part. A part with a dynamic in its first bar already is left as it is. Returns whether
+    it was added."""
+    m = part.find('measure')
+    if m is None or m.find('.//dynamics') is not None:
+        return False
+    d = ET.Element('direction', placement='below')
+    ET.SubElement(ET.SubElement(ET.SubElement(d, 'direction-type'), 'dynamics'), mark)
+    if int(part.findtext('.//staves') or 1) > 1:
+        ET.SubElement(d, 'staff').text = '1'
+    at = m.find('attributes')
+    m.insert(list(m).index(at) + 1 if at is not None else 0, d)
+    return True
+
+
 def strip_breaks(root):
     """Drop the system and page breaks a source export recorded (`<print new-system="yes">`). MuseScore imports each one as a fixed
     line or page break, which shows as a formatting mark on every system; without them it lays the score out itself. A <print> left
