@@ -230,6 +230,8 @@ class EndToEnd(unittest.TestCase):
         sc, st = F.full_score('song', self.files, clef_fit=False)
         self.assertEqual([p.findtext('part-name') for p in sc.findall('part-list/score-part')][1:], ['Piano', 'Unique'])
         self.assertEqual((st['files'], st['takes'], st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 4, 2, 1, 0))
+        marks = [[(d[0].tag) for d in p.iter('dynamics')] for p in sc.findall('part')]
+        self.assertEqual(marks, [['mf'], ['mp'], []])            # melody over piano; Unique is not marked
 
     def test_tally_matches_the_file(self):
         t = F.tally(self.files, 0.5, 0.2, 1)
