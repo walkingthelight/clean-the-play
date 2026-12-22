@@ -26,12 +26,12 @@ def score(*midi, staves=1):
 
 
 class Choice(unittest.TestCase):
-    def test_alto_then_tenor_then_baritone(self):
-        self.assertEqual([S.choose(score(*r))[0] for r in ((49, 80), (48, 76), (43, 62))], ['alto', 'tenor', 'baritone'])
+    def test_alto_then_tenor_then_baritone_then_soprano(self):
+        self.assertEqual([S.choose(score(*r))[0] for r in ((49, 80), (48, 76), (43, 62), (60, 84))], ['alto', 'tenor', 'baritone', 'soprano'])
 
     def test_a_melody_that_fits_none_and_a_two_staff_benchmark_are_left(self):
-        self.assertIsNone(S.choose(score(60, 81))[0])
-        self.assertEqual(S.choose(score(60, 81), closest=True)[0], 'alto')
+        self.assertIsNone(S.choose(score(50, 81))[0])
+        self.assertEqual(S.choose(score(50, 81), closest=True)[0], 'alto')
         self.assertIsNone(S.choose(score(60, 70, staves=2))[0])
 
 

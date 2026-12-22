@@ -10,7 +10,7 @@ Every MP3 asked for is rendered again and replaces the one that was there; name 
 
 Two modes
 - Default: the Piano part (Common and Rare, version 2) or the Common and Rare staves (version 1) are the Muse Sounds Grand Piano. The
-  benchmark plays on the first of alto, tenor and baritone sax that has every note in its range at sounding pitch (the sax
+  benchmark plays on the first of alto, tenor, baritone and soprano sax that has every note in its range at sounding pitch (the sax
   sax_benchmarks.py writes into the benchmark file), or, when none has, on the one with the fewest notes out of range (reported). The
   melody is never transposed. --benchmark INSTRUMENT (a key of
   INSTRUMENTS, e.g. alto) overrides all of this. A benchmark with no tempo at the start plays at quarter = 80.
@@ -92,7 +92,7 @@ QUARTET_CHAINS = {'sax': ['satb-sax', 'ssaa-sax-brass'],      # the fallback swa
                   'strings': ['satb-strings'],
                   'brass': ['ttbb-brass']}
 
-SAXES = ('alto', 'tenor', 'baritone')        # what a benchmark plays on, in order of preference
+SAXES = ('alto', 'tenor', 'baritone', 'soprano')        # what a benchmark plays on, in order of preference (soprano only when the others leave notes out)
 
 
 def pick_sax(pitches):

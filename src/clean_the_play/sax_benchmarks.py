@@ -4,12 +4,12 @@
 Usage: python3 -m clean_the_play.sax_benchmarks [SONG ...] [--list] [--closest] [--dir DIR]
 Default: every .mscz and .mxl in paths.CLEAN_THE_PLAY_BENCHMARKS. SONG is a benchmark's song name ('be-my-love'). --list changes nothing.
 
-The first of alto, tenor and baritone sax (full_to_mp3.SAXES) that has every melody note in its range at sounding pitch is written into
+The first of alto, tenor, baritone and soprano sax (full_to_mp3.SAXES) that has every melody note in its range at sounding pitch is written into
 the file: the first part's name and instrument, and in a .mscz its Muse Sound too (an .mxl cannot hold one). The notes, clefs, lyrics and
 every other part stay as they are. The sax is written at concert pitch (no transposition), because the plays and the Piano part are read
 against the benchmark at the pitch it sounds.
 
-Left alone and reported: a melody that fits none of the three (--closest puts it on the one with the fewest notes out of range), and a
+Left alone and reported: a melody that fits none of them (--closest puts it on the one with the fewest notes out of range), and a
 benchmark on two staves, where the instrument would also take over the left hand.
 """
 import json
@@ -29,7 +29,7 @@ from .ledger import song_key
 
 # key: (MuseScore instrument id, short name, lowest and highest playable, MusicXML/MuseScore sound id is INSTRUMENTS[key][2])
 MSCX = {'alto': ('alto-saxophone', 'A. Sax.', 49, 92), 'tenor': ('tenor-saxophone', 'T. Sax.', 44, 87),
-        'baritone': ('baritone-saxophone', 'Bar. Sax.', 36, 80)}
+        'baritone': ('baritone-saxophone', 'Bar. Sax.', 36, 80), 'soprano': ('soprano-saxophone', 'S. Sax.', 56, 99)}
 
 
 def melody_pitches(root):
