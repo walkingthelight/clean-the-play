@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Combine the takes of EVERY play of a song into one file with Common, Rare and Unique staves.
 
-Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit] [--no-piano]
+Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit] [--no-piano] [--plays 5]
        python3 -m clean_the_play.full_takes --all  [--out DIR] ...
        python3 -m clean_the_play.full_takes --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
 SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mscz" in DIR (converted through MuseScore in the standard style, beams reset; no .mxl is kept: export one from the .mscz)
 (default paths.CLEAN_THE_PLAY_FULL_TAKES).
 
-Input: every stacked transcript of the song in _transcripts/ and _transcripts/_best/ ("<song> <YYMMDD>[_n].mxl"). All must share
-the benchmark's bars. Every take of every file (Scrap staves too) is one take, as in dedupe_takes.py.
+Input: the stacked transcripts of the song's MAX_PLAYS (5) most recent plays, from _transcripts/ and _transcripts/_best/
+("<song> <YYMMDD>[_n].mxl"), by the date and number in the name. A play filed twice (the same notes at the same times, by its .mid in
+_plays/) counts once, under its earliest date. --plays N uses another number; 0 uses every play. All must share the benchmark's bars. Every take of every file (Scrap staves too) is one take, as in dedupe_takes.py.
 
 Output (bar for bar with the benchmark), version 2: benchmark, then a Piano part, then the Unique staves. The Piano part is where Common and Rare end up: they have no staves
 of their own. It is one grand staff (the Muse Sounds Grand Piano), the notes at each onset split in half by pitch, the lower half on the bass staff an octave down (piano.py).
@@ -44,10 +45,16 @@ from . import musescore
 from . import mxl_io
 from . import bench_notation
 from . import piano as piano_mod
+from .full_to_mp3 import MS_INSTRUMENTS, muse_entry
 from .align_lib import parse_score
 from .music_core import make_spell, tidy
+from .notes_lib import read_notes
 
 NAME_RE = re.compile(r'^(?P<song>.+?) (?P<date>\d{6})(?:_(?P<n>\d+))?\.mxl$')
+
+
+MAX_PLAYS = 5             # a combined score uses the song's most recent plays, at most this many
+SAME_TIME = 0.05          # s: two plays with the same pitches in order and every onset this close are one recording
 
 
 def find_transcripts(root_dir=None):
@@ -59,6 +66,39 @@ def find_transcripts(root_dir=None):
         if m:
             out.setdefault(m.group('song'), []).append(f)
     return out
+
+
+def play_order(path):
+    """Sort key of a transcript or play by date, then number (261108_10 comes after 261108_2)."""
+    m = re.search(r' (\d{6})(?:_(\d+))?\.\w+$', os.path.basename(path))
+    return m.group(1), int(m.group(2) or 1)
+
+
+def _strikes(play):
+    notes = sorted((n[0], n[2]) for n in read_notes(play)[0])
+    return [(on - notes[0][0], pitch) for on, pitch in notes]
+
+
+def same_play(a, b):
+    """True when two lists of (onset, pitch) are one recording."""
+    return (len(a) == len(b) and sorted(p for _, p in a) == sorted(p for _, p in b)
+            and all(abs(x[0] - y[0]) <= SAME_TIME for x, y in zip(a, b)))
+
+
+def current_plays(files, limit=MAX_PLAYS, plays_dir=None):
+    """The transcripts of a song's `limit` most recent plays (0: all), oldest first. A play whose .mid repeats an earlier one is left out;
+    a transcript whose .mid is not in plays_dir is taken as it is."""
+    plays_dir = str(plays_dir or paths.CLEAN_THE_PLAY_PLAYS)
+    kept, heard = [], []
+    for f in sorted(files, key=play_order):
+        mid = os.path.join(plays_dir, os.path.splitext(os.path.basename(f))[0] + '.mid')
+        if os.path.exists(mid):
+            s = _strikes(mid)
+            if any(same_play(s, h) for h in heard):
+                continue
+            heard.append(s)
+        kept.append(f)
+    return kept[-limit:] if limit else kept
 
 
 def load(path):
@@ -377,7 +417,7 @@ def write_scores(scores, out_dir):
         made = {str(p) for p in musescore.mxls_to_mscz(jobs, tmp)}
     out = {song: p for song, p in out.items() if p in made}
     for p in out.values():
-        musescore.set_piano_sound(p)      # the Piano part plays as the Muse Sounds Grand Piano (a score without one is left alone)
+        musescore.set_score_sounds(p, {k: muse_entry(v) for k, v in MS_INSTRUMENTS.items()})   # the melody and the Piano part on Muse Sounds
     return out
 
 
@@ -423,7 +463,7 @@ def ranks(ws, first, last):
             ws[f"N{r}"] = 1 + sum(1 for q, x in share.items() if x > v and ws[f"C{q}"].value >= RANK_MIN_TAKES)
 
 
-def write_tally(path, common_at, rare_at, tol, fold=True):
+def write_tally(path, common_at, rare_at, tol, fold=True, limit=MAX_PLAYS):
     from openpyxl import Workbook
     from openpyxl.styles import Font
     wb = Workbook()
@@ -434,6 +474,7 @@ def write_tally(path, common_at, rare_at, tol, fold=True):
     for c in ws[1]:
         c.font = Font(bold=True)
     for song, files in sorted(find_transcripts().items()):
+        files = current_plays(files, limit)
         t = tally(files, common_at, rare_at, tol, fold)
         r = ws.max_row + 1
         if 'error' in t:
@@ -470,7 +511,7 @@ def clef_note(clefs):
 
 def main():
     args = sys.argv[1:]
-    opts = {'--out': str(paths.CLEAN_THE_PLAY_FULL_TAKES), '--common': '0.5', '--rare': '0.2', '--tol': '1', '--octaves': 'fold'}
+    opts = {'--out': str(paths.CLEAN_THE_PLAY_FULL_TAKES), '--common': '0.5', '--rare': '0.2', '--tol': '1', '--octaves': 'fold', '--plays': str(MAX_PLAYS)}
     for o in list(opts):
         if o in args:
             k = args.index(o)
@@ -480,7 +521,7 @@ def main():
         args.remove('--tally')
         out = os.path.join(opts['--out'], 'full_takes_tally.xlsx')
         os.makedirs(opts['--out'], exist_ok=True)
-        write_tally(out, float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold')
+        write_tally(out, float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', int(opts['--plays']))
         print(out)
         return
     rare_fill = '--no-rare-fill' not in args
@@ -507,7 +548,7 @@ def main():
         if s not in found:
             sys.exit(f"no transcripts for {s!r}; songs: {', '.join(sorted(found))}")
         try:
-            scores[s], all_stats[s] = full_score(s, found[s], float(opts['--common']), float(opts['--rare']), int(opts['--tol']),
+            scores[s], all_stats[s] = full_score(s, current_plays(found[s], int(opts['--plays'])), float(opts['--common']), float(opts['--rare']), int(opts['--tol']),
                                                  opts['--octaves'] == 'fold', rare_fill, bench_match, clef_fit, piano)
         except SystemExit as e:                 # one song that cannot be combined never stops an --all run
             if not allflag:

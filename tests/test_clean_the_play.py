@@ -272,14 +272,9 @@ class ScoreParsing(unittest.TestCase):
         me = piano_measure(2, m, inst, None, {i: ("C", 0) for i in range(12)} | {2: ("D", 0), 5: ("F", 0), 7: ("G", 0)}, None, True, div=4, src_div=4)
         self.assertEqual([n.findtext('duration') for n in me.findall('note') if n.findtext('pitch/step') == 'D'], ['6'])
 
-    def test_dated_report_names_do_not_overwrite(self):
+    def test_a_report_replaces_the_last_one(self):
         from clean_the_play import run
-        d = tempfile.mkdtemp()
-        p1 = run.dated_report_path(d, "x_benchmark.mxl", "2026-11-07")
-        self.assertTrue(p1.endswith("x_benchmark_transcription_report_2026-11-07.md"))
-        Path(p1).write_text("x")
-        p2 = run.dated_report_path(d, "x_benchmark.mxl", "2026-11-07")
-        self.assertTrue(p2.endswith("_2026-11-07_2.md"))
+        self.assertEqual(run.report_file("d", "x_benchmark.mxl"), os.path.join("d", "x_benchmark_transcription_report.md"))
 
     def test_felt_beat(self):
         f = align_lib.felt_len

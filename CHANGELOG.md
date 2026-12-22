@@ -2,6 +2,18 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-22 (version 2.1.2: always regenerate, the five most recent plays, saxophone benchmarks)
+### Added
+- `clean-the-play --regenerate [SONG ...]` transcribes the filed plays again against the benchmarks as they are now, replacing transcripts (where they are, `_best` included), dedupes and reports. The plays are only read. A song with no benchmark keeps its old transcripts and is reported.
+- `ctp-sax-benchmarks` (`sax_benchmarks.py`) turns each benchmark file into an alto, tenor or baritone sax, the first that has every melody note in its range, with its Muse Sound in a `.mscz`. Notes are untouched and stay at concert pitch. A melody that fits none (unless `--closest`) and a two-staff benchmark are left alone and reported.
+### Changed
+- `ctp-full-takes` (and `--tally`) uses a song's five most recent plays (`current_plays`; `--plays N`, 0 for all). A play filed twice counts once, under its earliest date.
+- `ctp-full-mp3` puts every melody on the first of alto, tenor and baritone sax that fits (soprano is out, and a flute or oboe no longer keeps its own instrument). `--benchmark` still overrides.
+- The melody of a full score's `.mscz` plays its Muse Sound when it is a sax, not only the Piano part (`musescore.set_score_sounds` replaces `set_piano_sound`).
+- Nothing is skipped as up to date: `ctp-full-mp3` renders every song it is asked for, and a report is `<benchmark>_transcription_report.md`, replaced by each run.
+### Removed
+- `ctp-full-mp3 --force`, `full_to_mp3.is_stale` and `own_instrument`, and dated report names.
+
 ## 2026-12-22 (version 2.1.1: the MP3 melody's instrument)
 ### Changed
 - `ctp-full-mp3` default: a benchmark for a voice, or for an alto, soprano or tenor sax, plays on the first of alto, soprano and tenor sax that has every note in its range at sounding pitch (`pick_sax`, `sounding_pitches`); when none has, on the one with the fewest notes out of range, which is reported. The melody is not transposed. Voices used to play on MuseScore's default sound. Every other instrument keeps its own, whatever its range. `--benchmark` still overrides; `--quartet` and `--piano` are as before.

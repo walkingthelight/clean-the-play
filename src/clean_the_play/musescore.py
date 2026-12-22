@@ -24,9 +24,9 @@ MUSE_GRAND_PIANO = {   # as MuseScore 4 saves it in a score that uses Muse Sound
 }
 
 
-def audiosettings(instrument_ids):
-    """audiosettings.json text with every part on the Muse Grand Piano. instrument_ids: {part id: instrument id}."""
-    tracks = [{'in': MUSE_GRAND_PIANO, 'instrumentId': iid, 'partId': pid,
+def audiosettings(instrument_ids, sounds=None):
+    """audiosettings.json text. instrument_ids: {part id: instrument id}; sounds: {part id: its Muse Sound}, the Grand Piano when not given."""
+    tracks = [{'in': (sounds or {}).get(pid, MUSE_GRAND_PIANO), 'instrumentId': iid, 'partId': pid,
                'out': {'auxSends': [{'active': True, 'signalAmount': 0.15}, {'active': True, 'signalAmount': 0.3}],
                        'balance': 0, 'fxChain': {}, 'volumeDb': 0}} for pid, iid in instrument_ids.items()]
     return json.dumps({'activeSoundProfile': 'MuseSounds', 'aux': [], 'master': {'balance': 0, 'fxChain': {}, 'volumeDb': 0},
@@ -59,21 +59,24 @@ def part_names(mscx_text):
     return {m.group(1): m.group(2) for m in re.finditer(r'<Part id="([^"]+)">.*?<trackName>([^<]*)</trackName>', mscx_text, re.S)}
 
 
-def set_piano_sound(mscz, name='Piano'):
-    """Give the part called `name` the Muse Sounds Grand Piano in a .mscz's audiosettings.json (in place); every other part keeps
-    MuseScore's default sound. Returns True when such a part was found."""
+def set_score_sounds(mscz, melody_sounds, name='Piano'):
+    """Put a full score on Muse Sounds in its audiosettings.json (in place): the part called `name` on the Grand Piano, the first part (the
+    benchmark) on melody_sounds[its instrument id]; every other part keeps MuseScore's default sound. Returns the part ids that were set."""
     with zipfile.ZipFile(mscz) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
     mscx = next(d for i, d in items if i.filename.endswith('.mscx')).decode('utf-8')
-    names = part_names(mscx)
-    ids = {pid: iid for pid, iid in part_instruments(mscx).items() if names.get(pid) == name}
-    if not ids:
-        return False
-    settings = audiosettings(ids).encode('utf-8')
+    names, instruments = part_names(mscx), part_instruments(mscx)
+    sounds = {pid: MUSE_GRAND_PIANO for pid in instruments if names.get(pid) == name}
+    first = next(iter(instruments), None)
+    if instruments.get(first) in melody_sounds and first not in sounds:
+        sounds[first] = melody_sounds[instruments[first]]
+    if not sounds:
+        return []
+    settings = audiosettings({pid: instruments[pid] for pid in sounds}, sounds).encode('utf-8')
     with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
         for i, d in items:
             z.writestr(i.filename, settings if i.filename == 'audiosettings.json' else d)
-    return True
+    return list(sounds)
 
 
 def run_jobs(jobs, job_file):

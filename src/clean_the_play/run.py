@@ -8,6 +8,9 @@ Usage: python3 -m clean_the_play.run [FOLDER]                  (default: paths.C
 
 Pending (the normal way): python3 -m clean_the_play.run --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--dedupes DIR] [--reports DIR] [--archive DIR] [--log FILE]
        python3 -m clean_the_play.run --suggest [PLAYS [BENCHMARKS]]
+       python3 -m clean_the_play.run --regenerate [SONG ...] [--out OUT] [--dedupes DIR] [--reports DIR]
+  --regenerate transcribes the plays already filed in working files/_plays again (all songs, or the ones named) against the benchmarks as
+  they are now and replaces their transcripts, dedupes and reports. The plays are the only thing kept; everything after them can be made again.
   With --matches FILE (a JSON {play file: benchmark file}, made before the run: paths.CLEAN_THE_PLAY_MATCHES), only the plays
   listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
@@ -19,8 +22,8 @@ Pending (the normal way): python3 -m clean_the_play.run --pending [--list] [--ma
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working
   files/_plays), and gets a row in the processing log (paths.CLEAN_THE_PLAY_LOG), which is a record only and does not
   decide what runs. The transcription carries the same name: '<song name> <YYMMDD>.mxl'. Each transcription also gets its deduplicated version, '<song name> <YYMMDD> dedup.mxl', in DEDUPES (default paths.CLEAN_THE_PLAY_DEDUPES; OUT when --out is given); see dedupe_takes.py. Plays with no benchmark yet
-  stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. Reports are dated (<benchmark stem>_transcription_report_<date>.md)
-  so a later run for the same benchmark does not overwrite an earlier one.
+  stay in PLAYS under their own names and nothing is written for them. --list shows the jobs and the names they will get. The report, <benchmark stem>_transcription_report.md,
+  covers the plays of that run and replaces the one before; --regenerate makes one that covers every play.
 
 A benchmark may be a MuseScore file (.mscz, the usual case) or MusicXML (.mxl). An .mscz is converted to .mxl with MuseScore 4 (bench_convert.py,
 once per version of the file, cached in paths.CLEAN_THE_PLAY_CACHE); the .mscz is only read. When x_benchmark.mscz and x_benchmark.mxl both exist, the .mscz is used.
@@ -150,15 +153,9 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
     return stats
 
 
-def dated_report_path(report_dir, bench_file, today):
-    """<benchmark stem>_transcription_report_<date>.md; a second run on the same day gets _2, _3, ..."""
-    stem = os.path.splitext(bench_file)[0]
-    path = os.path.join(report_dir, f"{stem}_transcription_report_{today}.md")
-    n = 1
-    while os.path.exists(path):
-        n += 1
-        path = os.path.join(report_dir, f"{stem}_transcription_report_{today}_{n}.md")
-    return path
+def report_file(report_dir, bench_file):
+    """<benchmark stem>_transcription_report.md. Each run replaces the last one's report."""
+    return os.path.join(report_dir, f"{os.path.splitext(bench_file)[0]}_transcription_report.md")
 
 
 def file_play(play_path, archive_dir, name):
@@ -206,7 +203,7 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
     bad_runs = []
     for i, (bench, plays) in enumerate(sorted(todo.items()), 1):
         print(f"\n[{i}/{len(todo)}] {bench}")
-        rep = dated_report_path(report_dir, bench, now.strftime('%Y-%m-%d'))
+        rep = report_file(report_dir, bench)
         try:
             paths_ = [os.path.join(plays_dir, p) for p in plays]
             stats = process_paths(os.path.join(benchmarks_dir, bench), paths_, out_dir, report_dir, report_path=rep,
@@ -233,11 +230,59 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
         print("\nBAD RUNS (over 40% skipped, usually an unusable play, not a tool fault):\n  " + "\n  ".join(bad_runs))
 
 
+def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs=()):
+    """Transcribe the filed plays again, each against its song's benchmark as it is now, replacing the transcripts, dedupes and reports.
+    songs: only these (default all). The plays are only read and the log is not touched. A transcript kept in out_dir/_best stays there.
+    A play in which nothing aligns any more loses its old transcript and dedupe. Returns the names of the songs that could not be done."""
+    benches = {ledger.song_key(b): b for b in ledger.pick_benchmarks(ledger._listed(benchmarks_dir, ledger.BENCH_EXTS))}
+    by_song = {}
+    for f in ledger._listed(plays_dir, ('.mid', '.midi')):
+        m = re.match(r'(.+) \d{6}(?:_\d+)?\.midi?$', f, re.IGNORECASE)
+        if m:
+            by_song.setdefault(ledger.song_key(m.group(1)), []).append(f)
+    unknown = set(songs) - set(by_song)
+    if unknown:
+        sys.exit(f"no plays for: {', '.join(sorted(unknown))}")
+    by_song = {s: v for s, v in by_song.items() if not songs or s in songs}
+    for d in (out_dir, dedupe_dir, report_dir):
+        os.makedirs(d, exist_ok=True)
+    readable = bench_convert.resolve([os.path.join(benchmarks_dir, benches[s]) for s in by_song if s in benches], strict=False)
+    failed = []
+    for i, (song, plays) in enumerate(sorted(by_song.items()), 1):
+        print(f"\n[{i}/{len(by_song)}] {song}: {len(plays)} play(s)")
+        bench = os.path.join(benchmarks_dir, benches[song]) if song in benches else None
+        if bench not in readable:
+            print("  not regenerated: " + ("MuseScore could not read its benchmark" if bench else "no benchmark") + "; its old transcripts stay")
+            failed.append(song)
+            continue
+        src = [os.path.join(plays_dir, p) for p in plays]
+        try:
+            stats = process_paths(bench, src, out_dir, report_dir, report_path=report_file(report_dir, benches[song]),
+                                  stems=dict(zip(src, plays)), dedupe_dir=dedupe_dir)
+        except SystemExit as e:
+            print(f"  not regenerated: {e}")
+            failed.append(song)
+            continue
+        for st in stats:
+            stem = os.path.splitext(st['play'])[0]
+            new, best = os.path.join(out_dir, f"{stem}.mxl"), os.path.join(out_dir, '_best', f"{stem}.mxl")
+            if not st['output']:
+                for old in (new, best, os.path.join(dedupe_dir, f"{stem} dedup.mxl")):
+                    if os.path.exists(old):
+                        os.remove(old)
+            elif os.path.exists(best):
+                os.replace(new, best)
+    if failed:
+        print(f"\nnot regenerated: {', '.join(failed)}")
+    return failed
+
+
 def main():
     args = sys.argv[1:]
     batch = '--batch' in args
     pending = '--pending' in args
     list_only = '--list' in args
+    again = '--regenerate' in args
     out = reports = log = archive = matches = dedupes = None
     suggest = '--suggest' in args
     for flag in ('--out', '--reports', '--log', '--archive', '--matches', '--dedupes'):
@@ -257,7 +302,13 @@ def main():
                 dedupes = val
             else:
                 log = val
-    args = [a for a in args if a not in ('--batch', '--pending', '--list', '--suggest')]
+    args = [a for a in args if a not in ('--batch', '--pending', '--list', '--suggest', '--regenerate')]
+    if again:
+        out_dir = os.path.abspath(out or str(paths.CLEAN_THE_PLAY_TRANSCRIPTS))
+        failed = regenerate(str(paths.CLEAN_THE_PLAY_PLAYS), str(paths.CLEAN_THE_PLAY_BENCHMARKS), out_dir,
+                            os.path.abspath(dedupes or (out_dir if out else str(paths.CLEAN_THE_PLAY_DEDUPES))),
+                            os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS))), [ledger.song_key(a) for a in args])
+        sys.exit(1 if failed else 0)
     if suggest:
         plays_dir = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY_BATCH))
         bench_dir = os.path.abspath(args[1] if len(args) > 1 else str(paths.CLEAN_THE_PLAY_BENCHMARKS))
