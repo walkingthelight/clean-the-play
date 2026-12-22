@@ -106,15 +106,17 @@ def reset_beams(mscz):
 
 def _convert(jobs, tmp, style=False):
     """Convert [(source, target)] with MuseScore. Starting MuseScore takes far longer than a conversion, so they all go in one launch; a file that
-    launch did not make (one bad score can stop the rest) gets a launch of its own. Each result is made in tmp and moved into place, so
-    a target that could not be made keeps its old file. Returns the set of targets made."""
+    launch did not make (one bad score can stop the rest) gets a launch of its own. Each result is made in a folder of its own in
+    tmp, under the target's name (MuseScore names the score inside a .mscz after the file), and moved into place, so a target that
+    could not be made keeps its old file. Returns the set of targets made."""
     tmp = Path(tmp)
     extra = []
     if style:
         (tmp / 'standard.mss').write_text(STYLE, encoding='utf-8')
         extra = ['-S', str(tmp / 'standard.mss')]
-    todo = [(Path(a), Path(b), tmp / f"converted{i}{Path(b).suffix}") for i, (a, b) in enumerate(jobs)]
+    todo = [(Path(a), Path(b), tmp / f"converted{i}" / Path(b).name) for i, (a, b) in enumerate(jobs)]
     for _, _, made in todo:
+        made.parent.mkdir(exist_ok=True)
         made.unlink(missing_ok=True)
     if len(todo) > 1:
         job_file = tmp / 'convert.json'

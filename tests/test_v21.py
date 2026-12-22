@@ -133,6 +133,29 @@ class Launches(unittest.TestCase):
         self.assertEqual((len(calls), made), (1, {'a', 'b', 'never'}))
         self.assertIn('-S', calls[0])
 
+    def test_musescore_is_given_the_name_of_the_target(self):
+        """MuseScore names the score inside a .mscz after the file it writes, so the scratch file carries the target's name."""
+        outs = []
+
+        def run(cmd, **_):
+            if '-j' in cmd:                                                  # the batch makes nothing, so every file is retried alone too
+                outs.append([Path(j['out']) for j in json.loads(Path(cmd[cmd.index('-j') + 1]).read_text())])
+            else:
+                outs.append([Path(cmd[cmd.index('-o') + 1])])
+                outs[-1][0].write_text(f'made from {Path(cmd[-1]).stem}')
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(musescore.subprocess, 'run', run), mock.patch.object(musescore, 'reset_beams'):
+            targets = [Path(d) / 'x' / 'song full.mscz', Path(d) / 'y' / 'song full.mscz', Path(d) / 'y' / 'other full.mscz']
+            for t in targets:
+                t.parent.mkdir(exist_ok=True)
+            made = musescore.mxls_to_mscz([(Path(d) / f'{i}.mxl', t) for i, t in enumerate(targets)], tmp)
+            texts = [t.read_text() for t in targets]
+        batch, *alone = outs
+        self.assertEqual([p.name for p in batch], [t.name for t in targets])
+        self.assertEqual([p for p, in alone], batch)
+        self.assertEqual(len(set(batch)), 3)                                 # one name in two folders: two scratch files
+        self.assertEqual((made, texts), (set(targets), ['made from 0', 'made from 1', 'made from 2']))
+
     def test_a_missing_file_is_retried_alone_and_a_failed_one_keeps_its_old_score(self):
         calls, made, text = self.convert(fails=('b', 'never'))
         self.assertEqual((len(calls), made), (3, {'a', 'b'}))
