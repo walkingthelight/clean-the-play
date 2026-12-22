@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
 """MP3 of each "<song> full.mscz" with the Unique staves left out, played by Muse Sounds instruments.
 
-Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--piano] [--benchmark INSTRUMENT] [--quartet NAME] [--src DIR] [--out DIR] [--force]
+Usage: python3 -m clean_the_play.full_to_mp3 [SONG ...] [--piano] [--benchmark INSTRUMENT] [--quartet NAME] [--src DIR] [--out DIR]
 Default: every "* full.mscz" in _full_takes (--src) -> "<song> full.mp3" in the audio folder (paths.CLEAN_THE_PLAY_FULL_AUDIO).
-An MP3 is skipped when it exists and is newer than its "full.mscz" (a score rewritten with the same music keeps its date, see
-mxl_io.pack), so only songs whose music changed are rendered again; --force renders them all. Changing a song's family in the
-assignment file does not change its MP3's date: name the song with --force. The source .mxl files are only read.
+Every MP3 asked for is rendered again and replaces the one that was there; name songs to render only those. The scores are only read.
 
 --piano: instead, one MP3 of just the Piano part (the grand staff) as a Muse grand piano, "<song> full piano.mp3" in the audio folder's sibling
 "_full plays Piano" (paths.CLEAN_THE_PLAY_FULL_AUDIO + " Piano"). The ordinary MP3s are never touched. Without --piano a version 1 file's Piano part is left out (it doubles Common and Rare); a version 2 file's Piano part is what plays.
 
 Two modes
 - Default: the Piano part (Common and Rare, version 2) or the Common and Rare staves (version 1) are the Muse Sounds Grand Piano. The
-  benchmark plays on the instrument its own file has (flute, oboe, ...), whatever its range, unless that is a voice or an alto, soprano or
-  tenor sax: then it plays on the first of alto, soprano and tenor sax that has every note in its range at sounding pitch, or, when none
-  has, on the one with the fewest notes out of range (reported). The melody is never transposed. --benchmark INSTRUMENT (a key of
+  benchmark plays on the first of alto, tenor and baritone sax that has every note in its range at sounding pitch (the sax
+  sax_benchmarks.py writes into the benchmark file), or, when none has, on the one with the fewest notes out of range (reported). The
+  melody is never transposed. --benchmark INSTRUMENT (a key of
   INSTRUMENTS, e.g. alto) overrides all of this. A benchmark with no tempo at the start plays at quarter = 80.
 - --quartet NAME (one of QUARTETS, e.g. satb-sax, ttbb-brass; `--quartet list` prints them). Family names pick the default quartet of a
   family: `sax` = satb-sax, or ssaa-sax-brass (euphonium for the baritone) when satb-sax leaves notes out of range; `winds` = ssaa-woodwind;
@@ -94,7 +92,7 @@ QUARTET_CHAINS = {'sax': ['satb-sax', 'ssaa-sax-brass'],      # the fallback swa
                   'strings': ['satb-strings'],
                   'brass': ['ttbb-brass']}
 
-SAXES = ('alto', 'soprano', 'tenor')         # what a sung or sax benchmark plays on, in order of preference
+SAXES = ('alto', 'tenor', 'baritone')        # what a benchmark plays on, in order of preference
 
 
 def pick_sax(pitches):
@@ -195,11 +193,6 @@ def shift_octave(part, octaves):
         o.text = str(int(o.text) + octaves)
 
 
-def is_stale(mxl, mp3):
-    """True when the MP3 is missing, empty, or older than the score it was made from."""
-    return not mp3.exists() or mp3.stat().st_size == 0 or mp3.stat().st_mtime < mxl.stat().st_mtime
-
-
 def prep(src, dst, quartet=None, bench_key=None):
     """Write a copy of a full .mxl without its Unique staves, with its instruments set, and quarter = 80 in bar 1 if it has no tempo there.
     Default mode: the benchmark is put on bench_key ('sax' = the one pick_sax chooses; None leaves it as it is), Common and Rare (version 1) or the Piano part (version 2) left as piano.
@@ -295,29 +288,11 @@ def prep_piano(src, dst):
     return dict(lo=None, hi=None, tempo_added=tempo is None, lines=[], keys=None, quartet=None, bench_key=None)
 
 
-# MuseScore instrument ids (as the temporary .mscz names them) -> INSTRUMENTS keys, for a benchmark that keeps its own instrument.
+# MuseScore instrument ids (as a .mscz names them) -> INSTRUMENTS keys.
 MS_INSTRUMENTS = {'soprano-saxophone': 'soprano', 'alto-saxophone': 'alto', 'tenor-saxophone': 'tenor', 'baritone-saxophone': 'baritone',
                   'violin': 'violin', 'viola': 'viola', 'violoncello': 'cello', 'contrabass': 'bass', 'flute': 'flute', 'oboe': 'oboe',
                   'english-horn': 'english-horn', 'bassoon': 'bassoon', 'euphonium': 'euphonium', 'trumpet': 'trumpet',
                   'bass-trombone': 'bass-trombone'}
-
-
-def own_instrument(mscz):
-    """INSTRUMENTS key of the benchmark's own instrument, read from the full score itself; 'sax' (see pick_sax) when it is a voice or one of
-    SAXES; None when it has no Muse Sound here.
-    It is read here because the copy the MP3 is made from loses it: MuseScore's MusicXML export gives every part MIDI program 1, and on
-    the way back in a flute then becomes a baroque flute (traverso). A name MuseScore did not know when the score was made ('Alto Sax')
-    left the part as a piano that still has the name, so a piano is looked up by its part's name."""
-    with zipfile.ZipFile(mscz) as z:
-        mscx = z.read(next(n for n in z.namelist() if n.endswith('.mscx'))).decode('utf-8')
-    pid, iid = next(iter(M.part_instruments(mscx).items()), (None, ''))      # the benchmark is the first part
-    if re.search(r'<instrumentId>([^<]*)', mscx[mscx.find('<Instrument id='):] + '<instrumentId>').group(1).startswith('voice.'):
-        return 'sax'
-    key = MS_INSTRUMENTS.get(iid)
-    if 'piano' in iid:
-        name = M.part_names(mscx).get(pid, '').strip().lower()
-        key = next((k for k, v in INSTRUMENTS.items() if name in (v[0].lower(), v[5].lower())), None)    # 'Alto Saxophone' or 'Alto Sax'
-    return 'sax' if key in SAXES else key
 
 
 def set_sounds(mscz, keys=None, bench_key=None):
@@ -354,9 +329,6 @@ def set_sounds(mscz, keys=None, bench_key=None):
 
 def main():
     args = sys.argv[1:]
-    force = '--force' in args
-    if force:
-        args.remove('--force')
     piano = '--piano' in args
     if piano:
         args.remove('--piano')
@@ -395,8 +367,8 @@ def main():
         files = [f for f in files if f.name[:-len(' full.mscz')] in family_of]
         for u in unsorted:
             print(f"  skipped, no family in the assignment file: {u}")
-    todo = [f for f in files if force or is_stale(f, out / f"{f.stem}{suffix}.mp3")]
-    print(f"{len(files)} full file(s); {len(todo)} to export; skipped (MP3 is newer than its score): {len(files) - len(todo)}")
+    todo = files
+    print(f"{len(todo)} full file(s) to export")
     if not todo:
         return
     out.mkdir(parents=True, exist_ok=True)
@@ -417,7 +389,7 @@ def main():
                     continue
             else:
                 info = None
-            bench_keys[i] = bench_key or (None if piano or quartet else own_instrument(f))      # --benchmark overrides the score's own
+            bench_keys[i] = bench_key or (None if piano or quartet else 'sax')      # --benchmark overrides the choice by range
             try:
                 info = info or prep(tmp / f"src{i}.mxl", tmp / f"{i}.mxl", family_of[f.name[:-len(' full.mscz')]] if quartet == 'auto' else quartet, bench_keys[i])
             except SystemExit as e:

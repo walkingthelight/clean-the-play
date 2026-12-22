@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from clean_the_play import bench_notation, dedupe_takes, full_to_mp3, mxl_io, music_core  # noqa: E402
+from clean_the_play import bench_notation, dedupe_takes, mxl_io, music_core  # noqa: E402
 
 
 def plain_clusters(items, tol):
@@ -114,22 +114,6 @@ class MusicCore(unittest.TestCase):
         self.assertEqual(music_core.legal_split(5), [4, 1])
         self.assertEqual(music_core.legal_split(1.5), [1, 0.5])
         self.assertEqual(bench_notation.LEGAL, [16, 12, 8, 6, 4, 3, 2, 1, 0.5])
-
-
-class Fresh(unittest.TestCase):
-    def test_mp3_is_stale_only_when_missing_empty_or_older(self):
-        with tempfile.TemporaryDirectory() as d:
-            x, m = Path(d) / 's full.mxl', Path(d) / 's full.mp3'
-            x.write_text('x')
-            os.utime(x, (2000, 2000))
-            self.assertTrue(full_to_mp3.is_stale(x, m))              # missing
-            m.write_bytes(b'')
-            self.assertTrue(full_to_mp3.is_stale(x, m))              # empty
-            m.write_bytes(b'mp3')
-            os.utime(m, (1000, 1000))
-            self.assertTrue(full_to_mp3.is_stale(x, m))              # older than the score
-            os.utime(m, (3000, 3000))
-            self.assertFalse(full_to_mp3.is_stale(x, m))
 
 
 if __name__ == '__main__':

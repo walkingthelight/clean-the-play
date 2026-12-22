@@ -7,6 +7,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import mido
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from clean_the_play import full_takes as F
 from clean_the_play import musescore
@@ -119,6 +121,42 @@ class Files(unittest.TestCase):
             self.assertEqual(sorted(found), ['my-song', 'other'])
             self.assertEqual(sorted(os.path.basename(p) for p in found['my-song']),
                              ['my-song 261028.mxl', 'my-song 261028_2.mxl', 'my-song 261029.mxl'])
+
+
+class CurrentPlays(unittest.TestCase):
+    """Which plays a combined score uses."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+
+    def play(self, tag, pitches, gap=480):
+        m = mido.MidiFile()
+        t = mido.MidiTrack()
+        m.tracks.append(t)
+        for p in pitches:
+            t += [mido.Message('note_on', note=p, velocity=60, time=gap), mido.Message('note_off', note=p, time=100)]
+        m.save(os.path.join(self.d, f'song {tag}.mid'))
+        return f'/t/song {tag}.mxl'
+
+    def tags(self, files, **kw):
+        return [os.path.basename(f)[5:-4] for f in F.current_plays(files, plays_dir=self.d, **kw)]
+
+    def test_the_five_most_recent_by_date_then_number(self):
+        tags = ['261108', '261108_10', '261108_2', '261108_9', '260601', '261215', '261031']
+        files = [self.play(t, [60 + i, 64]) for i, t in enumerate(tags)]
+        self.assertEqual(self.tags(files), ['261108', '261108_2', '261108_9', '261108_10', '261215'])
+        self.assertEqual(self.tags(files, limit=2), ['261108_10', '261215'])
+        self.assertEqual(len(self.tags(files, limit=0)), 7)
+
+    def test_a_play_filed_twice_counts_once_under_its_first_date(self):
+        files = [self.play(t, [60 + i, 64]) for i, t in enumerate(['261101', '261102', '261103', '261104', '261105'])]
+        files.append(self.play('261215', [62, 64]))                    # 261103 again
+        files.append(self.play('261216', [62, 64], gap=960))           # the same notes played slower: a play of its own
+        self.assertEqual(self.tags(files), ['261102', '261103', '261104', '261105', '261216'])
+
+    def test_a_transcript_without_its_midi_file_is_used(self):
+        self.assertEqual(self.tags(['/t/song 261101.mxl', '/t/song 261102.mxl']), ['261101', '261102'])
 
 
 def musicxml(parts, bars=2):

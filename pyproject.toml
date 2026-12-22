@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clean-the-play"
-version = "2.1.1"
+version = "2.1.2"
 description = "Melody-anchored transcription of live MIDI performances into MusicXML"
 readme = "README.md"
 license = { text = "MIT" }
@@ -20,6 +20,7 @@ ctp-dedupe = "clean_the_play.dedupe_takes:main"
 ctp-full-takes = "clean_the_play.full_takes:main"
 ctp-full-mp3 = "clean_the_play.full_to_mp3:main"
 ctp-extend-notes = "clean_the_play.extend_notes:main"
+ctp-sax-benchmarks = "clean_the_play.sax_benchmarks:main"
 ctp-unroll = "clean_the_play.unroll_benchmark:main"
 
 [tool.setuptools.packages.find]
