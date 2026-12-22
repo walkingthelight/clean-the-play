@@ -91,15 +91,15 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | Deduplicate | `ctp-dedupe` | `dedupe_takes` | Within one play: Common (agreed notes) and Unique staves, octaves folded to the benchmark |
 | Combine | `ctp-full-takes` | `full_takes` | The five most recent plays of a song (`--plays N` for another number; a play filed twice counts once) into one `.mscz` score (standard style, beams reset; export an `.mxl` from it if you need one): benchmark, Piano (Common 50% of takes or more and Rare 20 to 49%, one grand staff), Unique; `--tally` writes an Excel row per song |
 | | | `bench_notation` | Makes Common, Rare and Unique hold notes as long as the melody and write them with its splits and ties; keeps every staff inside C2-C6 (moving it by octaves if needed) and picks treble or bass clefs per bar to avoid ledger lines, never 8vb/8va |
-| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody (on an alto, tenor or baritone sax, [by its range](#audio-quartet-presets)) over the Piano part, or (older `--no-piano` scores only) the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
-| Utilities | `ctp-sax-benchmarks` | `sax_benchmarks` | Turns each benchmark file's melody into an alto, tenor or baritone sax, by range (`--list` only shows the choices) |
+| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody (on an alto, tenor, baritone or soprano sax, [by its range](#audio-quartet-presets)) over the Piano part, or (older `--no-piano` scores only) the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
+| Utilities | `ctp-sax-benchmarks` | `sax_benchmarks` | Turns each benchmark file's melody into an alto, tenor, baritone or soprano sax, by range (`--list` only shows the choices) |
 | | `ctp-unroll` | `unroll_benchmark` | Writes a rolled benchmark out in playing order, to check it by eye |
 
 Each module's docstring lists its options; run any of them as `python3 -m clean_the_play.<module>`.
 
 ## Audio quartet presets
 
-`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out. By default the Piano part is the Muse Sounds grand piano and the melody plays on alto sax if every note is in its range, otherwise tenor sax, otherwise baritone sax (if none fits, the one with the fewest notes out of range, which is reported). `ctp-sax-benchmarks` writes the same choice into the benchmark files, at concert pitch. Ranges are compared at sounding pitch and the melody is never transposed. `--benchmark alto` (any key from the instrument table) overrides the choice. A quartet needs three separate lines, so
+`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out. By default the Piano part is the Muse Sounds grand piano and the melody plays on alto sax if every note is in its range, otherwise tenor sax, otherwise baritone sax, otherwise (a melody too high for those) soprano sax (if none fits, the one with the fewest notes out of range, which is reported). `ctp-sax-benchmarks` writes the same choice into the benchmark files, at concert pitch. Ranges are compared at sounding pitch and the melody is never transposed. `--benchmark alto` (any key from the instrument table) overrides the choice. A quartet needs three separate lines, so
 `--quartet NAME` only works on a score made with `ctp-full-takes --no-piano` (benchmark, Common, Rare); it gives those three lines
 instruments from a preset quartet. It needs MuseScore 4 with
 the Muse Sounds packs.

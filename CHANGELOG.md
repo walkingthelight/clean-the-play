@@ -2,6 +2,10 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-22 (version 2.1.3: soprano sax for high melodies)
+### Changed
+- Soprano sax is the last choice after alto, tenor and baritone, in `ctp-sax-benchmarks` and `ctp-full-mp3`: it is used only when the other three leave notes out of range and it does not. The Muse Sounds soprano plays every note from MIDI 56 to 89; the alto is silent from 84 up.
+
 ## 2026-12-22 (version 2.1.2: always regenerate, the five most recent plays, saxophone benchmarks)
 ### Added
 - `clean-the-play --regenerate [SONG ...]` transcribes the filed plays again against the benchmarks as they are now, replacing transcripts (where they are, `_best` included), dedupes and reports. The plays are only read. A song with no benchmark keeps its old transcripts and is reported.

@@ -153,8 +153,9 @@ class TestBenchmarkInstrument(unittest.TestCase):
         self.printed = printed.getvalue()
         return played
 
-    ALTO, TENOR, BARITONE = ({k: v, 'grand-piano': 'Grand Piano'} for k, v in
-                             (('alto-saxophone', 'Alto Sax'), ('tenor-saxophone', 'Tenor Sax'), ('baritone-saxophone', 'Baritone Sax')))
+    ALTO, TENOR, BARITONE, SOPRANO = ({k: v, 'grand-piano': 'Grand Piano'} for k, v in
+                             (('alto-saxophone', 'Alto Sax'), ('tenor-saxophone', 'Tenor Sax'), ('baritone-saxophone', 'Baritone Sax'),
+                                       ('soprano-saxophone', 'Soprano Sax')))
 
     def test_every_benchmark_plays_on_the_first_sax_that_has_every_note(self):
         for iid, name in (('voice', 'Voice'), ('flute', 'Flute'), ('oboe', 'Oboe'), ('soprano-saxophone', 'Soprano Saxophone'), ('guitar', 'Guitar')):
@@ -164,8 +165,12 @@ class TestBenchmarkInstrument(unittest.TestCase):
             self.assertNotIn('outside', self.printed)
             self.assertEqual(self.pitches, [43, 62])                                        # not transposed
 
+    def test_a_melody_too_high_for_the_others_plays_on_soprano(self):
+        self.assertEqual(self.export('voice', 'Voice', notes=(56, 88)), self.SOPRANO)
+        self.assertNotIn('outside', self.printed)
+
     def test_a_melody_no_sax_can_play_takes_the_fewest_notes_out_and_is_reported(self):
-        self.assertEqual(self.export('voice', 'Voice', notes=(60, 81)), self.ALTO)
+        self.assertEqual(self.export('voice', 'Voice', notes=(50, 81)), self.ALTO)
         self.assertIn('song full: benchmark has 1 note(s) outside the alto saxophone', self.printed)
         self.assertEqual(self.export('voice', 'Voice', notes=(45, 46, 47, 78)), self.TENOR)
         self.assertEqual(self.pitches, [45, 46, 47, 78])
