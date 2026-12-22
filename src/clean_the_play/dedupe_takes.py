@@ -45,7 +45,7 @@ import xml.etree.ElementTree as ET
 
 from . import bench_notation, mxl_io
 from .align_lib import parse_score
-from .music_core import attributes_el, legal_split, make_spell, midi_of, note_el, rest_el, words_dir
+from .music_core import attributes_el, divisions_for, grid16, legal_split, make_spell, midi_of, note_el, rest_el, tidy, words_dir
 
 VOICES_PER_STAFF = 4      # MuseScore's limit per staff
 
@@ -83,7 +83,7 @@ def read_takes(root, measures):
                     midi = midi_of(p)
                     ties = {t.get('type') for t in el.findall('tie')}
                     st = int(el.findtext('staff') or 1)
-                    raw.setdefault(st, []).append((round((start + on / div) * 4), max(1, round(d * 4 / div)), midi,
+                    raw.setdefault(st, []).append((grid16((start + on / div) * 4), grid16(d * 4 / div) or 1, midi,
                                                    'start' in ties, 'stop' in ties))
         for st in sorted(raw):
             k += 1
@@ -197,6 +197,13 @@ def played_bars(events, bar_starts, bar_lens):
     return out
 
 
+def median_length(durs):
+    """The median of some takes' lengths, in whole sixteenths; to the 32nd when one of them has a 32nd."""
+    if all(d == int(d) for d in durs):
+        return max(1, round(statistics.median(durs)))
+    return tidy(max(0.5, round(statistics.median(durs) * 2) / 2))
+
+
 def needed(n_played):
     """Votes an agreed note needs in a bar played by n_played takes: at least half of them (rounded up), never fewer than one."""
     return max(1, (n_played + 1) // 2)
@@ -235,9 +242,9 @@ def vote(takes, bar_starts, bar_lens, bench_attacks, bench_notes=None, tol=0):
     ons = sorted(o for o in agreed if agreed[o])
     for i, on in enumerate(ons):
         durs = [e['dur'] for voters in agreed[on].values() for _, e in voters]
-        d = max(1, round(statistics.median(durs)))
+        d = median_length(durs)
         if i + 1 < len(ons):
-            d = min(d, ons[i + 1] - on)
+            d = tidy(min(d, ons[i + 1] - on))
         common.append(dict(on=on, dur=d, pitches=sorted(agreed[on])))
     unique = {}
     for on, pitch, voters, notscore, opt in rest:
@@ -274,8 +281,14 @@ def unique_lanes(unique):
 
 
 # ----------------------------------------------------------------------------- writing
-def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
-    """One <part>: chord_voices = [voice 1 chords, voice 2 chords, ...], each chord dict(on, dur, pitches, label?)."""
+def chord_div(chords):
+    """Divisions a part needs for these chords / notes (dicts with on and dur)."""
+    return divisions_for(v for c in chords for v in (c['on'], c['dur']))
+
+
+def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell, div=4):
+    """One <part>: chord_voices = [voice 1 chords, voice 2 chords, ...], each chord dict(on, dur, pitches, label?).
+    div: divisions per quarter (chord_div: 8 when something sits on a 32nd)."""
     part = ET.Element('part')
     part.set('id', pid)
     prev = None
@@ -286,7 +299,7 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
         me.set('number', str(i + 1))
         if m['implicit']:
             me.set('implicit', 'yes')
-        at = attributes_el(m, prev, i == 0, div=4)
+        at = attributes_el(m, prev, i == 0, div=div)
         if at is not None:
             me.append(at)
         wrote = 0
@@ -297,13 +310,13 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
                 continue
             if wrote:
                 bk = ET.SubElement(me, 'backup')
-                ET.SubElement(bk, 'duration').text = str(n)
+                ET.SubElement(bk, 'duration').text = str(n * div // 4)
             wrote += 1
             before = len(me)
             if not pieces:
                 nt = ET.SubElement(me, 'note')
                 ET.SubElement(nt, 'rest').set('measure', 'yes')
-                ET.SubElement(nt, 'duration').text = str(n)
+                ET.SubElement(nt, 'duration').text = str(n * div // 4)
                 ET.SubElement(nt, 'voice').text = '1'
                 continue
             pos = s
@@ -314,7 +327,7 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
                 if upto > pos:
                     for d in legal_split(upto - pos):
                         k = len(me)
-                        rest_el(me, d, 4)
+                        rest_el(me, d, div)
                         hidden.append(me[k])
                 pos = max(pos, upto)
             for a, b, c in pieces:
@@ -325,7 +338,7 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
                 for j, d in enumerate(parts_):
                     note_el(me, c['pitches'], d, spell,
                             tie_start=j < len(parts_) - 1 or c['on'] + c['dur'] > s + n,
-                            tie_stop=j > 0 or c['on'] < s, div=4)
+                            tie_stop=j > 0 or c['on'] < s, div=div)
                 pos = b
             gap(s + n)
             for nt in list(me)[before:]:
@@ -344,8 +357,8 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell):
 def build(root, bench_part, measures, flat, info, takes, title, bench_match=True, clef_fit=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
-    bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
-    bench_notes = sorted((round(f['beat'] * 4), f['midi']) for f in flat)
+    bench_attacks = {f['slot']: f['midi'] % 12 for f in flat}
+    bench_notes = sorted((f['slot'], f['midi']) for f in flat)
     common, unique, stats = vote(takes, bar_starts, bar_lens, bench_attacks, bench_notes)
     lanes = unique_lanes(unique)
     n_staves = max(1, math.ceil(len(lanes) / VOICES_PER_STAFF))
@@ -373,7 +386,8 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     bp = copy.deepcopy(bench_part)
     bp.set('id', 'P1')
     sc.append(bp)
-    common_part = staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
+    div = chord_div(common + unique)
+    common_part = staff_part('P2', [common], measures, bar_starts, bar_lens, spell, div)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
     chains = bench_notation.bench_chains(bp, bar_starts) if bench_match else None
     if bench_match:
@@ -383,7 +397,7 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
     sc.append(common_part)
     for k in range(n_staves):
         vs = [[dict(c, pitches=c['pitches']) for c in lane] for lane in lanes[k * VOICES_PER_STAFF:(k + 1) * VOICES_PER_STAFF]] or [[]]
-        up = staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell)
+        up = staff_part(f"P{k + 3}", vs, measures, bar_starts, bar_lens, spell, div)
         if bench_match:
             for k_, v_ in bench_notation.match(bp, up, bar_starts, bar_lens, chains).items():
                 held[k_] += v_

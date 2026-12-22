@@ -55,8 +55,8 @@ def _staff_tag(el, staff):
     el.insert(at, st)
 
 
-def join(pid, treble, bass, bar_lens):
-    """One two-staff <part> from a treble part and a bass part (single-staff parts from dt.staff_part)."""
+def join(pid, treble, bass, bar_lens, div=4):
+    """One two-staff <part> from a treble part and a bass part (single-staff parts from dt.staff_part, both with `div` divisions)."""
     part = ET.Element('part')
     part.set('id', pid)
     for i, (tm, bm) in enumerate(zip(treble.findall('measure'), bass.findall('measure'))):
@@ -82,7 +82,7 @@ def join(pid, treble, bass, bar_lens):
         for src, staff, shift in ((tm, 1, 0), (bm, 2, VOICE_OFFSET)):
             if staff == 2:
                 bk = ET.SubElement(me, 'backup')
-                ET.SubElement(bk, 'duration').text = str(bar_lens[i])
+                ET.SubElement(bk, 'duration').text = str(bar_lens[i] * div // 4)
             for el in src:
                 if el.tag in ('attributes', 'barline'):
                     continue

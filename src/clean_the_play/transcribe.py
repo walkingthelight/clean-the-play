@@ -8,7 +8,7 @@ import math
 import statistics
 import xml.etree.ElementTree as ET
 
-from .music_core import TYPE, attributes_el, legal_split, make_spell, midi_of, note_el, rest_el, words_dir  # noqa: F401  (re-exported: other stages and tests import them from here)
+from .music_core import TYPE, attributes_el, divisions_for, legal_split, make_spell, midi_of, note_el, rest_el, tidy, words_dir  # noqa: F401  (re-exported: other stages and tests import them from here)
 from .notes_lib import read_notes, nn
 from .align_lib import make_clusters, align
 from .markers import split_takes, split_on_pauses
@@ -433,6 +433,9 @@ def piano_measure(num, m, inst, label_note, spell, prev, first, div=4, src_div=N
     if texts:
         words_dir(me, ' | '.join(texts))
     total = int(round(m['len'] * 4))
+    slots = {round(b, 6): s for b, s in m.get('slots', {}).items()}       # the melody's written onsets; anything else goes to the nearest sixteenth
+    slot = lambda x: slots.get(round(x, 6), int(round(x * 4)))            # noqa: E731
+    fine = any(v != int(v) for v in slots.values())        # this bar has 32nds
     if not inst['ok'] or not inst['events']:
         n = ET.SubElement(me, 'note')
         r = ET.SubElement(n, 'rest')
@@ -444,11 +447,11 @@ def piano_measure(num, m, inst, label_note, spell, prev, first, div=4, src_div=N
     evs = inst['events']
     bench = bench_pieces(m['elem'], src_div) if src_div else {}
     for i, e in enumerate(evs):
-        s = max(pos, int(round(e['start'] * 4)))
+        s = max(pos, slot(e['start']))
         # round the end point, not the length, so rounding never makes a note overrun or leave a bar short
-        end = int(round((e['start'] + e['dur']) * 4))
-        nxt = int(round(evs[i + 1]['start'] * 4)) if i + 1 < len(evs) else total
-        d = max(1, min(end, nxt, total) - s)
+        end = slot(e['start'] + e['dur'])
+        nxt = slot(evs[i + 1]['start']) if i + 1 < len(evs) else total
+        d = tidy(max(0.5 if fine else 1, min(end, nxt, total) - s))
         if s > pos:
             for v in legal_split(s - pos):
                 rest_el(me, v, div)
@@ -522,7 +525,8 @@ def build_stack_score(measures, staves, title, info):
     spell = make_spell(info)
     # the output needs a sixteenth to be a whole number of divisions: scale the benchmark's up (1->4, 2->4, 3->12, 6->12) when it is not
     src_div = info['divisions']
-    out_div = src_div * (4 // math.gcd(src_div, 4))     # smallest multiple of the benchmark's divisions that holds a sixteenth
+    unit = divisions_for(v for m in measures for v in m['slots'].values())     # 4, or 8 when some melody notes are written on 32nds
+    out_div = math.lcm(src_div, unit)     # smallest multiple of the benchmark's divisions that holds a sixteenth (or that 32nd)
     sc = ET.Element('score-partwise')
     sc.set('version', '4.0')
     work = ET.SubElement(sc, 'work')

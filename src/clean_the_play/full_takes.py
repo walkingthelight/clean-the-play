@@ -33,18 +33,19 @@ import glob
 import math
 import os
 import re
-import statistics
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 import copy
 
 from . import paths
 from . import dedupe_takes as dt
+from . import musescore
 from . import mxl_io
 from . import bench_notation
 from . import piano as piano_mod
 from .align_lib import parse_score
-from .music_core import make_spell
+from .music_core import make_spell, tidy
 
 NAME_RE = re.compile(r'^(?P<song>.+?) (?P<date>\d{6})(?:_(?P<n>\d+))?\.mxl$')
 
@@ -115,9 +116,9 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
         out = []
         for i, on in enumerate(ons):
             durs = [e['dur'] for voters in tier[on].values() for _, e in voters]
-            d = max(1, round(statistics.median(durs)))
+            d = dt.median_length(durs)
             if i + 1 < len(ons):
-                d = min(d, ons[i + 1] - on)
+                d = tidy(min(d, ons[i + 1] - on))
             out.append(dict(on=on, dur=d, pitches=sorted(tier[on])))
         return out
 
@@ -125,7 +126,7 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
         out = []
         for on in sorted(tier):
             for pitch, voters in sorted(tier[on].items()):
-                d = max(1, round(statistics.median(e['dur'] for _, e in voters)))
+                d = dt.median_length([e['dur'] for _, e in voters])
                 out.append(dict(on=on, dur=d, pitch=pitch, takes={takes[ti][0] for ti, _ in voters}, notscore=False, opt=False))
         return out
 
@@ -142,7 +143,7 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
 
 
 def bench_notes_of(flat):
-    return sorted((round(f['beat'] * 4), f['midi']) for f in flat)
+    return sorted((f['slot'], f['midi']) for f in flat)
 
 
 def voice_staves(notes):
@@ -247,12 +248,13 @@ def fill_rare(common_part, rare_part):
 def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
-    bench_attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
+    bench_attacks = {f['slot']: f['midi'] % 12 for f in flat}
     common, rare, unique, stats = tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol,
                                               bench_notes_of(flat) if fold else None)
     r_lanes, r_n = voice_staves(rare)
     u_lanes, u_n = voice_staves(unique)
     spell = make_spell(info)
+    div = dt.chord_div(common + rare + unique)
     sc = ET.Element('score-partwise')
     sc.set('version', '4.0')
     ET.SubElement(ET.SubElement(sc, 'work'), 'work-title').text = title
@@ -279,7 +281,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     sc.append(bp)
     common_part = None
     if not piano:
-        common_part = dt.staff_part('P2', [common], measures, bar_starts, bar_lens, spell)
+        common_part = dt.staff_part('P2', [common], measures, bar_starts, bar_lens, spell, div)
         sc.append(common_part)
     held = dict(held=0, hold_stopped=0, resplit=0, skipped=0)
 
@@ -300,17 +302,17 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
         for notes in (t_notes, b_notes):
             vs, o = piano_mod.staff_voices(notes)
             over += o
-            half = dt.staff_part('PX', vs, measures, bar_starts, bar_lens, spell)
+            half = dt.staff_part('PX', vs, measures, bar_starts, bar_lens, spell, div)
             if bench_match:
                 bench_notation.match(bp, half, bar_starts, bar_lens, chains)
             halves.append(half)
-        sc.append(piano_mod.join('P2', halves[0], halves[1], bar_lens))
+        sc.append(piano_mod.join('P2', halves[0], halves[1], bar_lens, div))
         stats.update(piano_treble=len(t_notes), piano_bass=len(b_notes), piano_lanes_over=over)
         pid = 3
     for lanes, n in (((), 0) if piano else (r_lanes, r_n), (u_lanes, u_n)):
         for k in range(n):
             vs = [list(l) for l in lanes[k * dt.VOICES_PER_STAFF:(k + 1) * dt.VOICES_PER_STAFF]] or [[]]
-            part = dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell)
+            part = dt.staff_part(f"P{pid}", vs, measures, bar_starts, bar_lens, spell, div)
             if rare_fill and not piano and pid == 3:                        # only the first Rare staff is filled from Common
                 fill = fill_rare(common_part, part)
             match(part)
@@ -349,27 +351,43 @@ def gather(files):
     return first[0], takes
 
 
-def full_takes(song, files, out_dir, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True):
+def full_score(song, files, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True):
+    """The combined score of a song's plays: (score element, stats). Nothing is written."""
     try:
         (root, part, measures, flat, info), takes = gather(files)
     except BarsDiffer as e:
         raise SystemExit(f"{e.args[0]} does not have the same bars as {os.path.basename(files[0])}; not combined")
     title = f"{root.findtext('work/work-title') or song} (full takes)"
     sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit, piano)
-    os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, f"{song} full.mscz")
-    import tempfile
-    from . import musescore
-    with tempfile.TemporaryDirectory() as tmp:      # the .mxl is only a stage: the score is delivered as .mscz (standard style, beams reset)
-        mxl = os.path.join(tmp, f"{song} full.mxl")
-        dt.write_mxl(sc, mxl)
-        if not musescore.mxl_to_mscz(mxl, out, tmp):
-            raise SystemExit(f"MuseScore made no .mscz for {song}")
-        if piano:
-            musescore.set_piano_sound(out)      # the Piano part plays as the Muse Sounds Grand Piano
-    stats['unchanged'] = False
     stats['files'] = len(files)
-    return out, stats
+    return sc, stats
+
+
+def write_scores(scores, out_dir):
+    """Write {song: score element} as "<song> full.mscz" in out_dir, all in one MuseScore launch. The .mxl files are only a stage: a score is
+    delivered as .mscz (standard style, beams reset). Returns {song: path} for the ones that were made."""
+    os.makedirs(out_dir, exist_ok=True)
+    out = {song: os.path.join(out_dir, f"{song} full.mscz") for song in scores}
+    with tempfile.TemporaryDirectory() as tmp:
+        jobs = []
+        for i, (song, sc) in enumerate(scores.items()):
+            mxl = os.path.join(tmp, f"{i}.mxl")                 # plain names: no odd characters for MuseScore
+            mxl_io.write_mxl(sc, mxl, f"{song} full")
+            jobs.append((mxl, out[song]))
+        made = {str(p) for p in musescore.mxls_to_mscz(jobs, tmp)}
+    out = {song: p for song, p in out.items() if p in made}
+    for p in out.values():
+        musescore.set_piano_sound(p)      # the Piano part plays as the Muse Sounds Grand Piano (a score without one is left alone)
+    return out
+
+
+def full_takes(song, files, out_dir, **options):
+    """Combine one song and write it. Returns (path, stats); options as full_score."""
+    sc, stats = full_score(song, files, **options)
+    out = write_scores({song: sc}, out_dir)
+    if song not in out:
+        raise SystemExit(f"MuseScore made no .mscz for {song}")
+    return out[song], stats
 
 
 def tally(files, common_at, rare_at, tol, fold=True):
@@ -381,7 +399,7 @@ def tally(files, common_at, rare_at, tol, fold=True):
         return dict(error=f"{e.args[0]} has different bars")
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
-    attacks = {round(f['beat'] * 4): f['midi'] % 12 for f in flat}
+    attacks = {f['slot']: f['midi'] % 12 for f in flat}
     common, rare, unique, _ = tiered_vote(takes, bar_starts, bar_lens, attacks, common_at, rare_at, tol,
                                           bench_notes_of(flat) if fold else None)
     return dict(plays=len(files), takes=len(takes), bars=len(measures), common=sum(len(c['pitches']) for c in common),
@@ -484,19 +502,27 @@ def main():
         sys.exit(__doc__.split('\n\n')[0])
     found = find_transcripts()
     songs = sorted(found) if allflag else [args[0]]
-    skipped = []
+    skipped, scores, all_stats = [], {}, {}
     for s in songs:
         if s not in found:
             sys.exit(f"no transcripts for {s!r}; songs: {', '.join(sorted(found))}")
         try:
-            out, st = full_takes(s, found[s], opts['--out'], float(opts['--common']), float(opts['--rare']), int(opts['--tol']), opts['--octaves'] == 'fold', rare_fill, bench_match, clef_fit, piano)
+            scores[s], all_stats[s] = full_score(s, found[s], float(opts['--common']), float(opts['--rare']), int(opts['--tol']),
+                                                 opts['--octaves'] == 'fold', rare_fill, bench_match, clef_fit, piano)
         except SystemExit as e:                 # one song that cannot be combined never stops an --all run
             if not allflag:
                 raise
             print(f"SKIPPED {s}: {e}")
             skipped.append(s)
+    written = write_scores(scores, opts['--out']) if scores else {}
+    for s, st in all_stats.items():
+        if s not in written:
+            if not allflag:
+                sys.exit(f"MuseScore made no .mscz for {s}")
+            print(f"SKIPPED {s}: MuseScore made no .mscz")
+            skipped.append(s)
             continue
-        print(f"{out}{' (unchanged)' if st['unchanged'] else ''}\n  {st['files']} plays, {st['takes']} takes; {st['common_chords']} common chords; {st['rare_notes']} rare notes "
+        print(f"{written[s]}\n  {st['files']} plays, {st['takes']} takes; {st['common_chords']} common chords; {st['rare_notes']} rare notes "
               f"on {st['rare_staves']} staff/staves; {st['unique_notes']} unique notes on {st['unique_staves']} staff/staves; "
               f"{st['moved_not_score']} common note(s) rejected by the benchmark rule moved to unique"
               + (f"; Rare staff: {st['rare_rests_filled']} of {st['rare_rests']} rests filled from Common ({st['rare_filled_notes']} notes)"

@@ -362,8 +362,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         jobs1, keys = [], {}
+        read = M.msczs_to_mxl([(f, tmp / f"src{i}.mxl") for i, f in enumerate(todo)], tmp)
         for i, f in enumerate(todo):
-            if not M.mscz_to_mxl(f, tmp / f"src{i}.mxl"):
+            if tmp / f"src{i}.mxl" not in read:
                 print(f"  not read: {f.name}")
                 continue
             if piano:

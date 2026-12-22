@@ -112,7 +112,8 @@ class MusicCore(unittest.TestCase):
     def test_legal_split_uses_the_shared_table(self):
         self.assertEqual(music_core.legal_split(28), [24, 4])
         self.assertEqual(music_core.legal_split(5), [4, 1])
-        self.assertEqual(bench_notation.LEGAL, [16, 12, 8, 6, 4, 3, 2, 1])
+        self.assertEqual(music_core.legal_split(1.5), [1, 0.5])
+        self.assertEqual(bench_notation.LEGAL, [16, 12, 8, 6, 4, 3, 2, 1, 0.5])
 
 
 class Fresh(unittest.TestCase):
