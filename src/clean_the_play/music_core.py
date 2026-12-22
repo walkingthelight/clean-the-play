@@ -6,12 +6,28 @@ STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}        # letter
 LETTER_INDEX = {'C': 0, 'D': 1, 'E': 2, 'F': 3, 'G': 4, 'A': 5, 'B': 6}  # letter -> place on the staff (diatonic step)
 
 # Note values in sixteenths -> (MusicXML type, dots).
-TYPE = {1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6: ('quarter', 1),
+TYPE = {0.5: ('32nd', 0), 1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6: ('quarter', 1),
         8: ('half', 0), 12: ('half', 1), 16: ('whole', 0), 24: ('whole', 1), 32: ('breve', 0)}
 
 
 # Every note value that has a plain or dotted symbol, longest first (sixteenths).
-LEGAL_SIXTEENTHS = [32, 24, 16, 12, 8, 6, 4, 3, 2, 1]
+LEGAL_SIXTEENTHS = [32, 24, 16, 12, 8, 6, 4, 3, 2, 1, 0.5]
+
+
+def tidy(x):
+    """A position or length in sixteenths as an int when it is whole (almost always), else as it is (a 32nd: 6.5)."""
+    return int(x) if x == int(x) else x
+
+
+def grid16(x):
+    """Snap to the sixteenth grid; an exact 32nd is kept, because one is only ever written on purpose (align_lib.melody_slots)."""
+    twice = round(x * 2)
+    return tidy(twice / 2) if abs(x * 2 - twice) < 1e-6 else round(x)
+
+
+def divisions_for(values):
+    """Divisions per quarter for a part holding these positions and lengths (sixteenths): 4, or 8 when one of them is a 32nd."""
+    return 4 if all(v == int(v) for v in values) else 8
 
 
 def midi_of(pitch):
@@ -58,7 +74,7 @@ def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False, div=4)
             ET.SubElement(pe, 'alter').text = str(alter)
         # octave belongs to the written letter (B#/Cb cross the octave line)
         ET.SubElement(pe, 'octave').text = str((p - alter) // 12 - 1)
-        ET.SubElement(n, 'duration').text = str(dur * div // 4)
+        ET.SubElement(n, 'duration').text = str(int(dur * div // 4))
         if tie_stop:
             ET.SubElement(n, 'tie').set('type', 'stop')
         if tie_start:
@@ -80,7 +96,7 @@ def note_el(parent, pitches, dur, spell, tie_start=False, tie_stop=False, div=4)
 def rest_el(parent, dur, div=4):
     n = ET.SubElement(parent, 'note')
     ET.SubElement(n, 'rest')
-    ET.SubElement(n, 'duration').text = str(dur * div // 4)
+    ET.SubElement(n, 'duration').text = str(int(dur * div // 4))
     ET.SubElement(n, 'voice').text = '1'
     ty, dots = TYPE[dur]
     ET.SubElement(n, 'type').text = ty

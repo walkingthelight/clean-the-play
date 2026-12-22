@@ -6,6 +6,7 @@ writes the Muse Sounds settings into it, then exports the .mscz to MP3 (a second
 MuseScore 4 with the Muse Sounds packs installed (Muse Hub); without them MuseScore falls back to its soundfont.
 """
 import json
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
@@ -103,20 +104,41 @@ def reset_beams(mscz):
             z.writestr(i, d)
 
 
-def mxl_to_mscz(mxl, mscz, tmp):
-    """Convert one .mxl to a .mscz in the standard style with beams reset. tmp: a scratch folder. True when the .mscz was made."""
-    style = Path(tmp) / 'standard.mss'
-    style.write_text(STYLE, encoding='utf-8')
-    Path(mscz).unlink(missing_ok=True)
-    subprocess.run([str(MSCORE), '-f', '-S', str(style), '-o', str(mscz), str(mxl)], capture_output=True)
-    if not Path(mscz).exists():
-        return False
-    reset_beams(mscz)
-    return True
+def _convert(jobs, tmp, style=False):
+    """Convert [(source, target)] with MuseScore. Starting MuseScore takes far longer than a conversion, so they all go in one launch; a file that
+    launch did not make (one bad score can stop the rest) gets a launch of its own. Each result is made in a folder of its own in
+    tmp, under the target's name (MuseScore names the score inside a .mscz after the file), and moved into place, so a target that
+    could not be made keeps its old file. Returns the set of targets made."""
+    tmp = Path(tmp)
+    extra = []
+    if style:
+        (tmp / 'standard.mss').write_text(STYLE, encoding='utf-8')
+        extra = ['-S', str(tmp / 'standard.mss')]
+    todo = [(Path(a), Path(b), tmp / f"converted{i}" / Path(b).name) for i, (a, b) in enumerate(jobs)]
+    for _, _, made in todo:
+        made.parent.mkdir(exist_ok=True)
+        made.unlink(missing_ok=True)
+    if len(todo) > 1:
+        job_file = tmp / 'convert.json'
+        job_file.write_text(json.dumps([{'in': str(a), 'out': str(made)} for a, _, made in todo]))
+        subprocess.run([str(MSCORE), '-f', *extra, '-j', str(job_file)], capture_output=True)
+    done = set()
+    for a, b, made in todo:
+        if not made.exists():
+            subprocess.run([str(MSCORE), '-f', *extra, '-o', str(made), str(a)], capture_output=True)
+        if made.exists():
+            if b.suffix == '.mscz':
+                reset_beams(made)
+            shutil.move(made, b)
+            done.add(b)
+    return done
 
 
-def mscz_to_mxl(mscz, mxl):
-    """Export a .mscz to .mxl (a scratch copy for the stages that read MusicXML). True when it was made."""
-    Path(mxl).unlink(missing_ok=True)
-    subprocess.run([str(MSCORE), '-f', '-o', str(mxl), str(mscz)], capture_output=True)
-    return Path(mxl).exists()
+def mxls_to_mscz(jobs, tmp):
+    """Convert [(.mxl, .mscz)] in the standard style with beams reset. tmp: a scratch folder. Returns the set of .mscz paths made."""
+    return _convert(jobs, tmp, style=True)
+
+
+def msczs_to_mxl(jobs, tmp):
+    """Export [(.mscz, .mxl)] (scratch copies for the stages that read MusicXML). Returns the set of .mxl paths made."""
+    return _convert(jobs, tmp)

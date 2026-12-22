@@ -2,6 +2,16 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-22 (version 2.1: speed, and close triplets)
+### Changed
+- `align_lib.align` finds the same path in O(N*K) instead of O(N*K^2): the cost of a jump does not depend on where it starts, so the row's minimum replaces the scan over every earlier note. It was about 99% of the time on long plays; bleeding-love 261114 aligns in 0.6 s instead of 114 s on one machine.
+- `ctp-full-takes` converts all its songs in one MuseScore launch (`musescore.mxls_to_mscz`), and `ctp-full-mp3` reads its scores the same way (`msczs_to_mxl`). Since scores became `.mscz` (2026-12-20) each song had its own launch, about 4.4 s each, so `--all` took about 3 min 47 s for 52 songs; the 2.8 s given under 2026-12-17 is from before that. A score that cannot be made now keeps its old file.
+- `full_takes.full_takes` is split into `full_score` (build, no MuseScore needed) and `write_scores`. The tests that need MuseScore are skipped where it is not installed.
+### Fixed
+- Benchmark notes that would round to the same sixteenth (three triplet sixteenths fill two) are placed on 32nds instead (`align_lib.melody_slots`). They used to land on one onset, which pushed the notes after them late, could make a bar a sixteenth too long, and made the melody check compare against the wrong note. This affects bad-romance and i-will-always-love-you; every other benchmark is written as before. Their plays have to be transcribed again to pick it up.
+### Added
+- `tests/test_v21.py`.
+
 ## 2026-12-20 (version 2: Common and Rare live on the Piano part)
 Version 1 is git tag `v1` (the commit before the Piano part existed: benchmark, Common, Rare, Unique staves).
 ### Changed

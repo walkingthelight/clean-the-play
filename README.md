@@ -32,7 +32,7 @@ against that frame instead of being cleaned up or lost.
 
 ## Quick start
 
-You need Python 3.11 or later. MuseScore 4 is only needed to read `.mscz` benchmarks and for the audio export.
+You need Python 3.11 or later. MuseScore 4 is only needed to read `.mscz` benchmarks, to write the combined scores, and for the audio export.
 
 ```bash
 git clone https://github.com/walkingthelight/clean-the-play.git

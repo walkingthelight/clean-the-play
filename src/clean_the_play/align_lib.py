@@ -4,8 +4,9 @@ Stages: parse_score -> make_clusters -> align (DP over pitch sequence with resta
 
 """
 import xml.etree.ElementTree as ET
+from collections import Counter
 
-from .music_core import STEP
+from .music_core import STEP, tidy
 
 
 
@@ -93,6 +94,8 @@ def parse_score(xml):
     measure: dict(number, label, implicit, attacks, elem, start, len, beats, beat_type, fifths, felt)
       start / len are in quarter-note units; an implicit (pickup) bar is as long as its content.
     attack: dict(pos (quarter beats from bar start), midi, dur (beats, ties merged), hidden)
+    Every flat note also gets slot: its written onset in sixteenths from the start of the piece (melody_slots); a measure's slots maps
+    each attack's pos to the same thing counted from the bar line.
     info: dict(spell={pitch class: (step, alter)} as spelled in the score, fifths, divisions)
     Chord symbols (<harmony>) are ignored. Stacked notes (<chord/>) are refused: the benchmark is one line.
     """
@@ -155,6 +158,12 @@ def parse_score(xml):
     for mi, m in enumerate(measures):
         for a in m['attacks']:
             flat.append(dict(a, measure=m['label'], mi=mi, beat=m['start'] + a['pos']))
+    for m in measures:
+        m['slots'] = {}
+    for f, s in zip(flat, melody_slots([f['beat'] * 4 for f in flat])):
+        m = measures[f['mi']]
+        f['slot'] = s
+        m['slots'][f['pos']] = tidy(s - round(m['start'] * 4))
     first_in_measure = [False] * len(flat)
     seen = set()
     for i, a in enumerate(flat):
@@ -163,6 +172,15 @@ def parse_score(xml):
             first_in_measure[i] = True
     info = dict(spell=spell, fifths=measures[0]['fifths'], divisions=divisions, instrument=benchmark_instrument(root))
     return root, part, measures, flat, first_in_measure, info
+
+
+def melody_slots(onsets):
+    """The written onset of every benchmark note, in sixteenths: the nearest sixteenth, except that notes which would land on the same
+    one (three triplet sixteenths fill two) go to the nearest 32nd instead (6, 6.67, 7.33 -> 6, 6.5, 7.5), so each keeps its own."""
+    near = [round(x) for x in onsets]
+    count = Counter(near)
+    fine = [tidy(round(x * 2) / 2) if count[s] > 1 else s for x, s in zip(onsets, near)]
+    return fine if len(set(fine)) >= len(count) else near
 
 
 def benchmark_instrument(root):
@@ -220,47 +238,60 @@ EXTRA_COST = 3.0
 
 
 def align(clusters, flat, first_in_measure, off):
+    """Cheapest path of the played clusters through the benchmark's notes. Returns (cost, [(note index, 0 match | 1 extra)]).
+
+    A match at note k comes from the cheapest earlier note kp plus trans_cost(kp, k). That cost only depends on kp for the three
+    notes just before k; from anywhere else it is one constant for k. So the best "anywhere" start is the row's minimum (or, when that
+    is k itself, the minimum of the others), found once per cluster: O(N*K), not O(N*K^2). Ties go to the lowest kp, then to a match
+    before an extra."""
     N, K = len(clusters), len(flat)
-    # dp[j][k][e]
-    dp = [[[INF, INF] for _ in range(K)] for _ in range(N)]
-    par = [[[None, None] for _ in range(K)] for _ in range(N)]
-    for k in range(K):
-        sc = 0.0 if k == 0 else 6.0 + (0.0 if first_in_measure[k] else 2.0)
-        dp[0][k][0] = sc + emit_cost(clusters[0]['top'], flat[k]['midi'], off)
-        par[0][k][0] = None
+    jump = [6.0 + (0.0 if first else 2.0) for first in first_in_measure]
+    near = [(d, trans_cost(0, d, ())) for d in (1, 2, 3)]
+    emit = {}                                   # played top -> its cost against every benchmark note
+    for c in clusters:
+        if c['top'] not in emit:
+            emit[c['top']] = [emit_cost(c['top'], f['midi'], off) for f in flat]
+    ec = emit[clusters[0]['top']]
+    match = [(jump[k] if k else 0.0) + ec[k] for k in range(K)]       # cost of ending on note k, by a match / by an extra
+    extra = [INF] * K
+    par = [([None] * K, [None] * K)]            # per cluster: where the match / the extra at each note came from
     for j in range(1, N):
-        top = clusters[j]['top']
+        ec = emit[clusters[j]['top']]
+        low = [min(m, x) for m, x in zip(match, extra)]
+        state = [0 if m <= x else 1 for m, x in zip(match, extra)]
+        first = low.index(min(low))
+        second = min((k for k in range(K) if k != first), key=low.__getitem__, default=None)
+        match, extra = [INF] * K, [INF] * K
+        from_match, from_extra = [None] * K, [None] * K
         for k in range(K):
-            # extra: stays on k
-            for e in (0, 1):
-                v = dp[j - 1][k][e] + EXTRA_COST
-                if v < dp[j][k][1]:
-                    dp[j][k][1] = v
-                    par[j][k][1] = (k, e)
-            # match at k
-            ec = emit_cost(top, flat[k]['midi'], off)
-            best, bp = INF, None
-            for kp in range(K):
-                tc = trans_cost(kp, k, first_in_measure)
-                if tc >= INF:
-                    continue
-                for e in (0, 1):
-                    v = dp[j - 1][kp][e] + tc
-                    if v < best:
-                        best, bp = v, (kp, e)
-            dp[j][k][0] = best + ec
-            par[j][k][0] = bp
+            if low[k] + EXTRA_COST < INF:       # extra: stays on k
+                extra[k] = low[k] + EXTRA_COST
+                from_extra[k] = (k, state[k])
+            kp = first if k != first else second
+            best = INF if kp is None else low[kp] + jump[k]
+            for d, cost in near:
+                if d > k:
+                    break
+                v = low[k - d] + cost
+                if v < best or (v == best and k - d < kp):
+                    best, kp = v, k - d
+            if best < INF:
+                from_match[k] = (kp, state[kp])
+                match[k] = best + ec[k]
+            else:
+                match[k] = INF + ec[k]
+        par.append((from_match, from_extra))
     # best end
     best, bs = INF, None
     for k in range(K):
-        for e in (0, 1):
-            if dp[N - 1][k][e] < best:
-                best, bs = dp[N - 1][k][e], (k, e)
+        for e, v in ((0, match[k]), (1, extra[k])):
+            if v < best:
+                best, bs = v, (k, e)
     path = [None] * N
     k, e = bs
     for j in range(N - 1, -1, -1):
         path[j] = (k, e)
-        p = par[j][k][e]
+        p = par[j][e][k]
         if p is None:
             break
         k, e = p

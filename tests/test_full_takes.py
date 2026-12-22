@@ -9,6 +9,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from clean_the_play import full_takes as F
+from clean_the_play import musescore
+
+needs_musescore = unittest.skipUnless(musescore.MSCORE.exists(), 'needs MuseScore 4')
 
 BARS = ([0, 16], [16, 16])          # two 4/4 bars in sixteenths
 
@@ -161,6 +164,7 @@ class EndToEnd(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @needs_musescore
     def test_combines_every_play_into_one_file(self):
         out, st = F.full_takes('song', self.files, os.path.join(self.d, 'out'), clef_fit=False)
         self.assertEqual((os.path.basename(out), st['files'], st['takes']), ('song full.mscz', 2, 4))       # delivered as .mscz; needs MuseScore 4
@@ -176,12 +180,18 @@ class EndToEnd(unittest.TestCase):
         # bar 1: C by 3 of 4 takes is Common, E by 1 of 4 (25%) is Rare; bar 2: D by all
         self.assertEqual((st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 1, 0))
 
+    @needs_musescore
     def test_no_piano_gives_the_version_1_layout(self):
         out, st = F.full_takes('song', self.files, os.path.join(self.d, 'out'), clef_fit=False, piano=False)
         z = zipfile.ZipFile(out)
         mscx = z.read(next(n for n in z.namelist() if n.endswith('.mscx'))).decode('utf-8')
         import re
         self.assertEqual([n for n in re.findall(r'<trackName>([^<]*)</trackName>', mscx) if n], ['Benchmark', 'Common', 'Rare', 'Unique'])
+
+    def test_score_is_built_without_musescore(self):
+        sc, st = F.full_score('song', self.files, clef_fit=False)
+        self.assertEqual([p.findtext('part-name') for p in sc.findall('part-list/score-part')][1:], ['Piano', 'Unique'])
+        self.assertEqual((st['files'], st['takes'], st['common_chords'], st['rare_notes'], st['unique_notes']), (2, 4, 2, 1, 0))
 
     def test_tally_matches_the_file(self):
         t = F.tally(self.files, 0.5, 0.2, 1)

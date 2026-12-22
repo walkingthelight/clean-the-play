@@ -108,7 +108,7 @@ def split(a, b, n):
     return out
 
 
-def _note_els(template, d, tie_stop, tie_start):
+def _note_els(template, d, tie_stop, tie_start, div=4):
     """Note elements (one per chord note, same pitches and spelling as template) of length d sixteenths with the given ties."""
     out = []
     for k, src in enumerate(template):
@@ -116,7 +116,7 @@ def _note_els(template, d, tie_stop, tie_start):
         if k:
             ET.SubElement(n, 'chord')
         n.append(copy.deepcopy(src.find('pitch')))
-        ET.SubElement(n, 'duration').text = str(d)
+        ET.SubElement(n, 'duration').text = str(int(d * div / 4))
         if tie_stop:
             ET.SubElement(n, 'tie').set('type', 'stop')
         if tie_start:
@@ -140,6 +140,7 @@ def _replace(part, bar_starts, bar_lens, group, drop, pieces, leftover):
     """Replace the chords of `group` and the rests `drop` (events) by the chord pieces [(start, length)] (absolute sixteenths) and
     the rests of `leftover` = (start, end) or None. Rebuilds voice 1 of every bar touched."""
     measures = part.findall('measure')
+    div = int(part.findtext('.//divisions') or 4)
     template = group[0]['els'][:1] + [x for e in group[:1] for x in e['els'][1:]]
     removed = {id(el) for e in group + drop for el in e['els']}
     new = {}                                                     # bar index -> [(position in bar, [elements])]
@@ -148,16 +149,16 @@ def _replace(part, bar_starts, bar_lens, group, drop, pieces, leftover):
         return max(i for i in range(len(bar_starts)) if bar_starts[i] <= t)
     for k, (ps, pd) in enumerate(pieces):
         mi = mi_of(ps)
-        els = _note_els(template, int(pd), k > 0, k < len(pieces) - 1)
+        els = _note_els(template, pd, k > 0, k < len(pieces) - 1, div)
         new.setdefault(mi, []).append((ps - bar_starts[mi], els))
     if leftover:
         t = leftover[0]
         while t < leftover[1]:
             mi = mi_of(t)
             end = min(bar_starts[mi] + bar_lens[mi], leftover[1])
-            for a, d in split(int(t - bar_starts[mi]), int(end - bar_starts[mi]), bar_lens[mi]):
+            for a, d in split(t - bar_starts[mi], end - bar_starts[mi], bar_lens[mi]):
                 tmp = ET.Element('x')
-                rest_el(tmp, d, 4)
+                rest_el(tmp, d, div)
                 new.setdefault(mi, []).append((a, list(tmp)))
             t = end
     for mi in {e['mi'] for e in group + drop} | set(new):
@@ -186,7 +187,7 @@ def _replace(part, bar_starts, bar_lens, group, drop, pieces, leftover):
             else:
                 orphans += pending
             pending = []
-            pos += int(c.findtext('duration'))
+            pos += Fr(int(c.findtext('duration')) * 4, div)
         fresh = sorted(new.get(mi, []), key=lambda x: x[0])
         for n_, (a_, els) in enumerate(fresh):
             items.append((Fr(a_), (orphans + els) if n_ == 0 else els))
@@ -243,7 +244,7 @@ def match(bench, part, bar_starts, bar_lens, chains=None):
                 while t < stop:
                     mi = max(i for i in range(len(bar_starts)) if bar_starts[i] <= t)
                     end = min(bar_starts[mi] + bar_lens[mi], stop)
-                    pieces += [(bar_starts[mi] + a, d) for a, d in split(int(t - bar_starts[mi]), int(end - bar_starts[mi]), bar_lens[mi])]
+                    pieces += [(bar_starts[mi] + a, d) for a, d in split(t - bar_starts[mi], end - bar_starts[mi], bar_lens[mi])]
                     t = end
                 plans.append(([ev[i] for i in g], drop, pieces, left))
             else:
