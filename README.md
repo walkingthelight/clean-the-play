@@ -83,14 +83,14 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | Deduplicate | `ctp-dedupe` | `dedupe_takes` | Within one play: Common (agreed notes) and Unique staves, octaves folded to the benchmark |
 | Combine | `ctp-full-takes` | `full_takes` | Every play of a song into one `.mscz` score (standard style, beams reset; export an `.mxl` from it if you need one): benchmark, Piano (Common 50% of takes or more and Rare 20 to 49%, one grand staff), Unique; `--tally` writes an Excel row per song |
 | | | `bench_notation` | Makes Common, Rare and Unique hold notes as long as the melody and write them with its splits and ties; keeps every staff inside C2-C6 (moving it by octaves if needed) and picks treble or bass clefs per bar to avoid ledger lines, never 8vb/8va |
-| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody as a saxophone over the Piano part, or (older `--no-piano` scores only) the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
+| Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody (on its benchmark's own instrument, or on a sax if the benchmark is for a voice or a sax; [the rule](#audio-quartet-presets)) over the Piano part, or (older `--no-piano` scores only) the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
 | Utilities | `ctp-unroll` | `unroll_benchmark` | Writes a rolled benchmark out in playing order, to check it by eye |
 
 Each module's docstring lists its options; run any of them as `python3 -m clean_the_play.<module>`.
 
 ## Audio quartet presets
 
-`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out. By default the benchmark plays on the instrument its own file has and the Piano part is the Muse Sounds grand piano; `--benchmark alto` (any key from the instrument table) overrides the benchmark's instrument. A quartet needs three separate lines, so
+`ctp-full-mp3` plays the combined score with Muse Sounds instruments and leaves the Unique staves out. By default the Piano part is the Muse Sounds grand piano and the melody's instrument comes from its benchmark: a benchmark for a flute, an oboe or another instrument keeps that instrument; one for a voice or an alto, soprano or tenor sax plays on alto sax if every note is in its range, otherwise soprano sax, otherwise tenor sax (if none fits, the one with the fewest notes out of range, which is reported). Ranges are compared at sounding pitch and the melody is never transposed. `--benchmark alto` (any key from the instrument table) overrides the choice. A quartet needs three separate lines, so
 `--quartet NAME` only works on a score made with `ctp-full-takes --no-piano` (benchmark, Common, Rare); it gives those three lines
 instruments from a preset quartet. It needs MuseScore 4 with
 the Muse Sounds packs.

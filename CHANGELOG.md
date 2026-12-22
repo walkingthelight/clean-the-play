@@ -2,6 +2,13 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-22 (version 2.1.1: the MP3 melody's instrument)
+### Changed
+- `ctp-full-mp3` default: a benchmark for a voice, or for an alto, soprano or tenor sax, plays on the first of alto, soprano and tenor sax that has every note in its range at sounding pitch (`pick_sax`, `sounding_pitches`); when none has, on the one with the fewest notes out of range, which is reported. The melody is not transposed. Voices used to play on MuseScore's default sound. Every other instrument keeps its own, whatever its range. `--benchmark` still overrides; `--quartet` and `--piano` are as before.
+### Fixed
+- `ctp-full-mp3` default: the melody's instrument is read from the full score itself (`full_to_mp3.own_instrument`) and set on the copy the MP3 is made from. MuseScore's MusicXML export gives every part MIDI program 1, so on the way back in a flute became a baroque flute (abide-with-me, as-time-goes-by, losing-my-mind, time-after-time) and an oboe a baroque oboe (fifty-percent). A part MuseScore had left as a piano because it did not know the name ("Alto Sax", silver-and-gold) is recognised by that name. Notes outside the instrument's range are now reported for these too. No score has to be rebuilt.
+- README: says which instrument the melody plays on, instead of always a saxophone.
+
 ## 2026-12-22 (version 2.1: speed, and close triplets)
 ### Changed
 - `align_lib.align` finds the same path in O(N*K) instead of O(N*K^2): the cost of a jump does not depend on where it starts, so the row's minimum replaces the scan over every earlier note. It was about 99% of the time on long plays; bleeding-love 261114 aligns in 0.6 s instead of 114 s on one machine.
