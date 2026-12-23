@@ -2,7 +2,7 @@
 
 Every note of the Common chords and the Rare notes is kept at its onset and length. The notes sounding together at an onset are split
 in half by pitch: the higher half on the treble staff, the lower half on the bass staff written an octave down (an odd group gives
-its extra note to the treble; a single note is doubled, itself in the treble and an octave down in the bass). The part is for notation only; the audio export leaves it out. Each staff is laid out like any
+its extra note to the treble; a single note is doubled, itself in the treble and an octave down in the bass). The audio export plays this part under the melody. Each staff is laid out like any
 other full-takes staff (chords of one onset and length, extra lanes as voices, up to four per staff), then the benchmark's note
 lengths and splits are applied to it, and the two staves are written as one MusicXML part with <staves>2</staves>.
 """
