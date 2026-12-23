@@ -13,7 +13,7 @@ Benchmark: *greensleeves_benchmark.mxl* (11 bars, including a 0.5-beat pickup, 6
 - A bar is **skipped** (blank, labelled with the reason) when: fewer than 60% of its melody notes were found with the right pitch; its melody-anchored chords sit more than 1 felt beat from steady local tempo; or extra notes cannot be placed without colliding with melody-anchored chords. The next bar restarts alignment from scratch.
 - Wrong notes, missing melody notes and extra chords are kept/flagged, not corrected. Chords are capped at 4 notes. Note lengths are rounded to eighths (min. eighth), cut off at the next chord.
 
-## greensleeves 261217
+## greensleeves 261222
 
 11 bars out on 1 staff/staves, **11 notated, 0 skipped** (0% skipped: excellent). Notes matched by pitch class, octave as played.
 
@@ -34,7 +34,7 @@ Benchmark: *greensleeves_benchmark.mxl* (11 bars, including a 0.5-beat pickup, 6
 | 10 | notated | 1/1 |  |
 
 
-## greensleeves 261217_2
+## greensleeves 261222_2
 
 18 bars out on 2 staff/staves, **18 notated, 0 skipped** (0% skipped: excellent). Notes matched by pitch class, octave as played.
 
@@ -69,7 +69,7 @@ Benchmark: *greensleeves_benchmark.mxl* (11 bars, including a 0.5-beat pickup, 6
 
 Stray notes handled: 11.56s: take marker (3 high notes); new take
 
-## greensleeves 261217_3
+## greensleeves 261222_3
 
 6 bars out on 1 staff/staves, **6 notated, 0 skipped** (0% skipped: excellent). Notes matched by pitch class, octave as played.
 

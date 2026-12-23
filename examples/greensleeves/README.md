@@ -28,26 +28,26 @@ cp examples/greensleeves/inputs/*.mid "$CTP_PROJECT_DIR/working files/_to_be_pro
 
 clean-the-play --pending --list      # what it is about to do
 clean-the-play --pending             # transcribe all three plays
-ctp-full-takes greensleeves          # combine every play into one score
+ctp-full-takes greensleeves          # combine every play into one score (needs MuseScore 4)
 ```
 
 (The `CTP_PROJECT_DIR` line keeps the example out of your own data folders. Without it the run uses `~/clean-the-play`.)
-Output files carry the date of the run; `greensleeves 261217.mxl` was made on 17 December 2026. Everything the run produced is in
-[`outputs/`](outputs/), and any of it opens in MuseScore.
+Transcript and dedup names carry the date the play files were created; `greensleeves 261222.mxl` dates from December 22, 2026. The
+scores and the report from that run are in [`outputs/`](outputs/), and every score opens in MuseScore.
 
 ## What comes out
 
-### 1. One stacked score per play: `greensleeves 261217_2.mxl`
+### 1. One stacked score per play: `greensleeves 261222_2.mxl`
 
 ![The stack for play 2](images/stack.png)
 
 The benchmark sits on top, and every take gets its own staff under it, bar for bar. Play 2 shows up as **two takes**: the breakdown
 (bars 0 to 6) and the full pass after the marker. The marker notes themselves are never written. The report
-([`outputs/greensleeves_benchmark_transcription_report_2026-12-17.md`](outputs/greensleeves_benchmark_transcription_report_2026-12-17.md))
+([`outputs/greensleeves_benchmark_transcription_report.md`](outputs/greensleeves_benchmark_transcription_report.md))
 says how each bar was read. Play 1's bar 2, for instance, has `A played where score has G`, and play 3's first five bars were left
 out because a stretch shorter than six bars is only logged.
 
-### 2. A deduplicated score per play: `greensleeves 261217 dedup.mxl`
+### 2. A deduplicated score per play: `greensleeves 261222 dedup.mxl`
 
 ![The dedup of play 1](images/dedup.png)
 
@@ -55,16 +55,17 @@ Within one play, the notes enough takes agree on are written once on the **Commo
 **Unique**. Where the benchmark has a melody note, the top agreed note has to match it, so a wrong note the takes agree on is moved
 to Unique instead of trusted.
 
-### 3. One score per song from every play: `greensleeves full.mxl`
+### 3. One score per song: `greensleeves full.mscz`
 
-![All three plays combined](images/full.png)
+![The melody, a piano part, and an empty Unique staff](images/full.png)
 
-`ctp-full-takes` pools every take of every play. Notes at least half the takes play are **Common**, notes 20 to 49 percent of them
-play are **Rare**, and the rest are **Unique**. The Rare staff is filled out with Common so it reads like a real instrument part that
-deviates from Common here and there, and both hold their notes as long as the melody does.
+`ctp-full-takes` pools the takes of the song's five most recent plays. Notes at least half the takes play are **Common**, notes 20 to
+49 percent of them play are **Rare**, and the rest are **Unique**. Common and Rare share one **Piano** part: the higher half of each
+chord goes on the treble staff, and the lower half goes on the bass staff, an octave down. A note on its own is doubled. The melody is
+marked *mf* and the piano *mp*. With only four takes in this example, every note reaches 20 percent, so the Unique staff is empty.
 
-Not shown here: `ctp-full-mp3` turns a full score into audio, with the melody and the Common and Rare lines on different
-instruments. It needs MuseScore 4 with the Muse Sounds packs, so it's not part of this walk-through.
+`ctp-full-mp3` turns a full score into audio: the melody on a saxophone over the piano part. It needs MuseScore 4 with the Muse
+Sounds packs, so it isn't part of this walk-through.
 
 ## Make your own takes
 

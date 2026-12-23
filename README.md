@@ -40,6 +40,8 @@ cd clean-the-play
 pip install -e .
 ```
 
+For the spreadsheet tally (`ctp-full-takes --tally`), install the extra package it needs with `pip install -e ".[tally]"`.
+
 Try the example in a scratch folder:
 
 ```bash

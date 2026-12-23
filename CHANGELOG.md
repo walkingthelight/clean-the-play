@@ -2,6 +2,10 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-22 (docs)
+### Changed
+- The Greensleeves example shows the version 2 full score (`.mscz` with a Piano part), with outputs and pictures made again. README says how to install the tally extra. Two out-of-date comments fixed. No code behaviour changed.
+
 ## 2026-12-22 (version 2.1.4: the melody mf, the piano mp)
 ### Added
 - `ctp-full-takes` marks the benchmark *mf* and the Piano part *mp* at the start (`MELODY_DYNAMIC`, `PIANO_DYNAMIC`), and the MP3 follows the marks. A benchmark with a dynamic in its first bar keeps its own. Measured on three songs, this moves the melody about 5 dB forward against the piano.
