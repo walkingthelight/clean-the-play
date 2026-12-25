@@ -210,14 +210,14 @@ class ScoreParsing(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         plays, benches = d / "plays", d / "benchmarks"
         plays.mkdir(); benches.mkdir()
-        for f in ("long_long_time_benchmark.mscz", "ill-make-love-to-you_benchmark.mxl", "careless-love_benchmark.mscz"):
+        for f in ("slow_low_tide_benchmark.mscz", "ill-bake-bread-for-you_benchmark.mxl", "paper-lantern_benchmark.mscz"):
             (benches / f).write_text("x")
-        for i, f in enumerate(("Long,-long-time.mid", "I\u2019ll-Make-love-to-you.mid", "Careless-Love_play.mid", "careless-love.mid", "other.mid")):
+        for i, f in enumerate(("Slow,-low-tide.mid", "I\u2019ll-Bake-bread-for-you.mid", "Paper-Lantern_play.mid", "paper-lantern.mid", "other.mid")):
             (plays / f).write_text(str(i))
         todo, waiting, misnamed, _ = ledger.find_pending(str(plays), str(benches), [])
-        self.assertEqual(todo, {"long_long_time_benchmark.mscz": ["Long,-long-time.mid"],
-                                "ill-make-love-to-you_benchmark.mxl": ["I\u2019ll-Make-love-to-you.mid"],
-                                "careless-love_benchmark.mscz": ["Careless-Love_play.mid", "careless-love.mid"]})
+        self.assertEqual(todo, {"slow_low_tide_benchmark.mscz": ["Slow,-low-tide.mid"],
+                                "ill-bake-bread-for-you_benchmark.mxl": ["I\u2019ll-Bake-bread-for-you.mid"],
+                                "paper-lantern_benchmark.mscz": ["Paper-Lantern_play.mid", "paper-lantern.mid"]})
         self.assertEqual([w[0] for w in waiting], ["other.mid"])
         self.assertEqual(misnamed, [])
 

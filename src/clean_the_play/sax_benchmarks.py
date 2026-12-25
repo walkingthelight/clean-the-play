@@ -2,7 +2,7 @@
 """Turn each benchmark into a saxophone, in the benchmark file itself.
 
 Usage: python3 -m clean_the_play.sax_benchmarks [SONG ...] [--list] [--closest] [--dir DIR]
-Default: every .mscz and .mxl in paths.CLEAN_THE_PLAY_BENCHMARKS. SONG is a benchmark's song name ('be-my-love'). --list changes nothing.
+Default: every .mscz and .mxl in paths.CLEAN_THE_PLAY_BENCHMARKS. SONG is a benchmark's song name ('my-song'). --list changes nothing.
 
 The first of alto, tenor, baritone and soprano sax (full_to_mp3.SAXES) that has every melody note in its range at sounding pitch is written into
 the file: the first part's name and instrument, and in a .mscz its Muse Sound too (an .mxl cannot hold one). The notes, clefs, lyrics and

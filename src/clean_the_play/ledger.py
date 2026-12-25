@@ -6,7 +6,7 @@ changed is treated as new. Delete a row (by hand) to have that play run again.
 
 Pending plays are the files in the plays folder that are not in the log. Each is paired with a benchmark in
 the benchmarks folder by name: <song>[_play[N]].mid with <song>_benchmark.mscz or .mxl (loose_key: case, punctuation, spaces/_/- and a
-_play suffix are ignored, so 'Long,-long-time.mid' pairs with long_long_time_benchmark.mscz; the .mscz is used when both exist). A play that has been run is filed as
+_play suffix are ignored, so 'Slow,-low-tide.mid' pairs with slow_low_tide_benchmark.mscz; the .mscz is used when both exist). A play that has been run is filed as
 '<song name> <YYMMDD>.mid' (the play's creation date).
 
 Matches: a run may instead be driven by a matches file, {play file: benchmark file}, made before the run by a person (or by
@@ -78,8 +78,8 @@ def final_names(play_paths, archive_dir, song_of=None):
 
 
 def song_key(file_name):
-    """A song's name as a comparable key: 'There Are Worse Things I Could Do (benchmark).mxl' and
-    'there-are-worse-things-i-could-do_benchmark.mxl' both give 'there-are-worse-things-i-could-do'."""
+    """A song's name as a comparable key: 'The Tall Pines By The River (benchmark).mxl' and
+    'the-tall-pines-by-the-river_benchmark.mxl' both give 'the-tall-pines-by-the-river'."""
     stem = os.path.splitext(os.path.basename(file_name))[0].lower()
     stem = re.sub(r'[\s_]*\(?benchmark\)?$', '', stem)
     return re.sub(r'[\s_-]+', '-', stem).strip('-')
@@ -87,8 +87,8 @@ def song_key(file_name):
 
 def loose_key(name):
     """Key for pairing a play with a benchmark: case, punctuation and spacing are ignored, and a trailing _play[N] (with an
-    optional date) or _benchmark / (benchmark) is dropped. 'Long,-long-time.mid' and 'long_long_time_benchmark.mscz' both give
-    'long-long-time'; 'I’ll-Make-love-to-you' gives 'ill-make-love-to-you'. Exact after that normalisation, never a guess."""
+    optional date) or _benchmark / (benchmark) is dropped. 'Slow,-low-tide.mid' and 'slow_low_tide_benchmark.mscz' both give
+    'slow-low-tide'; 'I’ll-Bake-bread-for-you' gives 'ill-bake-bread-for-you'. Exact after that normalisation, never a guess."""
     stem = os.path.splitext(os.path.basename(name))[0]
     stem = re.sub(PLAY_SUFFIX + '$', '', stem, flags=re.IGNORECASE)
     stem = re.sub(r'[\s_]*\(?benchmark\)?$', '', stem, flags=re.IGNORECASE)

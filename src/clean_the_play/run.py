@@ -16,7 +16,7 @@ Pending (the normal way): python3 -m clean_the_play.run --pending [--list] [--ma
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
   ranks the benchmarks for each play (to help write the matches file) and changes nothing.
   Without --matches, every play in PLAYS (default working files/_to_be_processed) is a job. Each is paired by name (case, punctuation
-  and a trailing _play[N] ignored: 'Long,-long-time.mid' pairs with long_long_time_benchmark.mscz) with
+  and a trailing _play[N] ignored: 'Slow,-low-tide.mid' pairs with slow_low_tide_benchmark.mscz) with
   <song>_benchmark.mscz (or .mxl) in BENCHMARKS (default working files/_benchmarks, where benchmarks stay), transcribed, and written to OUT (default working
   files/_transcripts). A transcribed play is renamed '<song name> <YYMMDD>.mid', the date being the file's creation date
   (a second play of one song on one day takes _2, _3; nothing in ARCHIVE is overwritten), moved to ARCHIVE (default working

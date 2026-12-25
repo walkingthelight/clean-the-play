@@ -4,7 +4,7 @@
 Usage: python3 -m clean_the_play.full_takes SONG [--out DIR] [--common 0.5] [--rare 0.2] [--tol 1] [--octaves fold|exact] [--no-rare-fill] [--no-bench-notation] [--no-clef-fit] [--no-piano] [--plays 5]
        python3 -m clean_the_play.full_takes --all  [--out DIR] ...
        python3 -m clean_the_play.full_takes --tally [--out DIR] [--rare 0.2]   one Excel row per song with its Common / Rare / Unique note counts (no .mxl files)
-SONG is the song's name as in the transcripts ('there-are-worse-things-i-could-do'); output: "<SONG> full.mscz" in DIR (converted through MuseScore in the standard style, beams reset; no .mxl is kept: export one from the .mscz)
+SONG is the song's name as in the transcripts ('the-tall-pines-by-the-river'); output: "<SONG> full.mscz" in DIR (converted through MuseScore in the standard style, beams reset; no .mxl is kept: export one from the .mscz)
 (default paths.CLEAN_THE_PLAY_FULL_TAKES).
 
 Input: the stacked transcripts of the song's MAX_PLAYS (5) most recent plays, from _transcripts/ and _transcripts/_best/
