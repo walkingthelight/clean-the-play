@@ -97,7 +97,7 @@ def loose_key(name):
 
 
 def play_key(play_file):
-    """The song part of a play's name ('light-of-a-clear-blue_play7.mid' -> 'light-of-a-clear-blue'), as a key."""
+    """The song part of a play's name ('paper-boats-on-the_play7.mid' -> 'paper-boats-on-the'), as a key."""
     stem = os.path.splitext(os.path.basename(play_file))[0]
     m = PLAY_RE.match(stem)
     return song_key(m.group('song') if m else stem)

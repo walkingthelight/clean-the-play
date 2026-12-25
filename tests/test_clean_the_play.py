@@ -385,7 +385,7 @@ class Matches(unittest.TestCase):
         (d / "plays").mkdir(); (d / "bench").mkdir()
         for f in ("odd name.mid", "other.mid"):
             (d / "plays" / f).write_text("x")
-        for f in ("Some Song (benchmark).mxl", "light-of-a-clear-blue-morning_benchmark.mxl"):
+        for f in ("Some Song (benchmark).mxl", "paper-boats-on-the-river_benchmark.mxl"):
             (d / "bench" / f).write_text("x")
         return d
 
@@ -410,10 +410,10 @@ class Matches(unittest.TestCase):
 
     def test_suggest_scores_whole_word_extensions_high_and_lookalikes_low(self):
         d = self._dirs()
-        (d / "plays" / "light-of-a-clear-blue_play7.mid").write_text("x")
+        (d / "plays" / "paper-boats-on-the_play7.mid").write_text("x")
         (d / "plays" / "some-sing_play.mid").write_text("x")
         got = {p: (b, s) for p, b, s, _ in ledger.suggest(str(d / "plays"), str(d / "bench"))}
-        self.assertEqual(got["light-of-a-clear-blue_play7.mid"], ("light-of-a-clear-blue-morning_benchmark.mxl", 0.9))
+        self.assertEqual(got["paper-boats-on-the_play7.mid"], ("paper-boats-on-the-river_benchmark.mxl", 0.9))
         self.assertLess(got["some-sing_play.mid"][1], 0.9)
 
 
