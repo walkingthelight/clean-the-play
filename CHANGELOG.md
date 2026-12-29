@@ -2,6 +2,11 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-29
+### Fixed
+- `--regenerate --list` ignored `--list` and redid every song. It now only shows what would be redone and writes nothing.
+- `--list` was also ignored by `--batch` and single-folder runs, which now only list and write nothing.
+
 ## 2026-12-22 (docs)
 ### Changed
 - The Greensleeves example shows the version 2 full score (`.mscz` with a Piano part), with outputs and pictures made again. README says how to install the tally extra. Two out-of-date comments fixed. No code behaviour changed.
