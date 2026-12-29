@@ -62,6 +62,7 @@ For your own songs, put the benchmark (`<song>_benchmark.mscz` or `.mxl`) in the
 Only the plays, once filed in `_plays`, and the benchmarks have to be kept. Everything after them is made again, never kept in old versions:
 
 ```bash
+clean-the-play --regenerate --list   # show what would be redone; writes nothing
 clean-the-play --regenerate     # transcribe every filed play again (or name songs)
 ctp-full-takes --all
 ctp-full-mp3

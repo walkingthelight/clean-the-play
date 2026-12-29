@@ -8,9 +8,10 @@ Usage: python3 -m clean_the_play.run [FOLDER]                  (default: paths.C
 
 Pending (the normal way): python3 -m clean_the_play.run --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--dedupes DIR] [--reports DIR] [--archive DIR] [--log FILE]
        python3 -m clean_the_play.run --suggest [PLAYS [BENCHMARKS]]
-       python3 -m clean_the_play.run --regenerate [SONG ...] [--out OUT] [--dedupes DIR] [--reports DIR]
+       python3 -m clean_the_play.run --regenerate [--list] [SONG ...] [--out OUT] [--dedupes DIR] [--reports DIR]
   --regenerate transcribes the plays already filed in working files/_plays again (all songs, or the ones named) against the benchmarks as
   they are now and replaces their transcripts, dedupes and reports. The plays are the only thing kept; everything after them can be made again.
+  With --list it only shows what would be redone and writes nothing.
   With --matches FILE (a JSON {play file: benchmark file}, made before the run: paths.CLEAN_THE_PLAY_MATCHES), only the plays
   listed are jobs, each against the benchmark it is matched to, whatever the files are called; the file is checked first and a
   single wrong entry refuses the run. Plays not listed stay in PLAYS. A filed play is named after its benchmark's song. --suggest
@@ -230,10 +231,11 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
         print("\nBAD RUNS (over 40% skipped, usually an unusable play, not a tool fault):\n  " + "\n  ".join(bad_runs))
 
 
-def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs=()):
+def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs=(), list_only=False):
     """Transcribe the filed plays again, each against its song's benchmark as it is now, replacing the transcripts, dedupes and reports.
     songs: only these (default all). The plays are only read and the log is not touched. A transcript kept in out_dir/_best stays there.
-    A play in which nothing aligns any more loses its old transcript and dedupe. Returns the names of the songs that could not be done."""
+    A play in which nothing aligns any more loses its old transcript and dedupe. Returns the names of the songs that could not be done.
+    list_only: print the songs and plays that would be redone, then stop; nothing is converted or written."""
     benches = {ledger.song_key(b): b for b in ledger.pick_benchmarks(ledger._listed(benchmarks_dir, ledger.BENCH_EXTS))}
     by_song = {}
     for f in ledger._listed(plays_dir, ('.mid', '.midi')):
@@ -244,6 +246,13 @@ def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs
     if unknown:
         sys.exit(f"no plays for: {', '.join(sorted(unknown))}")
     by_song = {s: v for s, v in by_song.items() if not songs or s in songs}
+    if list_only:
+        print(f"would regenerate {sum(len(v) for v in by_song.values())} play(s) of {len(by_song)} song(s); nothing is written")
+        for song, plays in sorted(by_song.items()):
+            print(f"  {song}: " + (benches[song] if song in benches else "no benchmark, its old transcripts would stay"))
+            for p in plays:
+                print(f"      {p}")
+        return []
     for d in (out_dir, dedupe_dir, report_dir):
         os.makedirs(d, exist_ok=True)
     readable = bench_convert.resolve([os.path.join(benchmarks_dir, benches[s]) for s in by_song if s in benches], strict=False)
@@ -307,7 +316,7 @@ def main():
         out_dir = os.path.abspath(out or str(paths.CLEAN_THE_PLAY_TRANSCRIPTS))
         failed = regenerate(str(paths.CLEAN_THE_PLAY_PLAYS), str(paths.CLEAN_THE_PLAY_BENCHMARKS), out_dir,
                             os.path.abspath(dedupes or (out_dir if out else str(paths.CLEAN_THE_PLAY_DEDUPES))),
-                            os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS))), [ledger.song_key(a) for a in args])
+                            os.path.abspath(reports or (out_dir if out else str(paths.CLEAN_THE_PLAY_REPORTS))), [ledger.song_key(a) for a in args], list_only)
         sys.exit(1 if failed else 0)
     if suggest:
         plays_dir = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY_BATCH))
