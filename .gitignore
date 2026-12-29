@@ -19,3 +19,16 @@ dist/
 # ...except the worked example, which is synthetic and meant to be read
 !examples/**/*.mid
 !examples/**/*.mxl
+
+# MIDI, scores, scans and databases never go in git
+*.mscz
+*.mscx
+*.xml
+*.pdf
+*.db
+*.sqlite
+*.sqlite3
+*.png
+# ...except files the repo already keeps
+!examples/**/*.png
+!examples/**/*.mscz
