@@ -45,6 +45,7 @@ class RegenerateList(unittest.TestCase):
         out = self.run_main('--regenerate', '--list')
         for name in ('first-song 990101.mid', 'first-song 990101_2.mid', 'second-song 990101.mid', 'no benchmark'):
             self.assertIn(name, out)
+        self.assertIn('would regenerate 2 play(s) of 1 song(s)', out)
 
     def test_lists_only_the_songs_named(self):
         out = self.run_main('--regenerate', '--list', 'first-song')

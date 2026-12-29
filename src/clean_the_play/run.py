@@ -247,7 +247,8 @@ def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs
         sys.exit(f"no plays for: {', '.join(sorted(unknown))}")
     by_song = {s: v for s, v in by_song.items() if not songs or s in songs}
     if list_only:
-        print(f"would regenerate {sum(len(v) for v in by_song.values())} play(s) of {len(by_song)} song(s); nothing is written")
+        redo = [v for s, v in by_song.items() if s in benches]
+        print(f"would regenerate {sum(map(len, redo))} play(s) of {len(redo)} song(s); nothing is written")
         for song, plays in sorted(by_song.items()):
             print(f"  {song}: " + (benches[song] if song in benches else "no benchmark, its old transcripts would stay"))
             for p in plays:
