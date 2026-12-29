@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Folder-driven runner.
 
-Usage: python3 -m clean_the_play.run [FOLDER]                  (default: paths.CLEAN_THE_PLAY)
-       python3 -m clean_the_play.run --batch [FOLDER] [--out OUT] [--reports DIR]
+Usage: python3 -m clean_the_play.run [--list] [FOLDER]         (default: paths.CLEAN_THE_PLAY)
+       python3 -m clean_the_play.run --batch [--list] [FOLDER] [--out OUT] [--reports DIR]
           (defaults: FOLDER paths.CLEAN_THE_PLAY_BATCH; OUT paths.CLEAN_THE_PLAY_PROJECT; DIR paths.CLEAN_THE_PLAY_REPORTS,
            or OUT when --out is given)
 
 Pending (the normal way): python3 -m clean_the_play.run --pending [--list] [--matches FILE] [PLAYS [BENCHMARKS]] [--out OUT] [--dedupes DIR] [--reports DIR] [--archive DIR] [--log FILE]
        python3 -m clean_the_play.run --suggest [PLAYS [BENCHMARKS]]
        python3 -m clean_the_play.run --regenerate [--list] [SONG ...] [--out OUT] [--dedupes DIR] [--reports DIR]
+  --list, in any mode, only shows what would be done and writes nothing.
   --regenerate transcribes the plays already filed in working files/_plays again (all songs, or the ones named) against the benchmarks as
   they are now and replaces their transcripts, dedupes and reports. The plays are the only thing kept; everything after them can be made again.
   With --list it only shows what would be redone and writes nothing.
@@ -95,6 +96,13 @@ def discover_batch(folder):
         if m not in used:
             problems.append(f"{m}: no matching benchmark (<song>_benchmark.mscz or .mxl with the same <song>)")
     return sets, problems
+
+
+def print_sets(sets):
+    for bench, mids in sets:
+        print(f"  {bench}:")
+        for m in mids:
+            print(f"      {m}")
 
 
 def process_set(folder, bench, mids, out_dir, report_dir=None):
@@ -340,6 +348,10 @@ def main():
             sys.exit("--out, --reports, --log, --archive, --matches and --dedupes are for --batch / --pending runs; a single set writes into its own folder")
         folder = os.path.abspath(args[0] if args else str(paths.CLEAN_THE_PLAY))
         bench, mids = discover(folder)
+        if list_only:
+            print(f"would transcribe {len(mids)} take(s) in {folder}; nothing is written")
+            print_sets([(bench, mids)])
+            return
         reports = os.path.join(folder, '_reports')      # reports go to the _reports archive folder when there is one
         process_set(folder, bench, mids, folder, reports if os.path.isdir(reports) else folder)
         return
@@ -350,6 +362,10 @@ def main():
     sets, problems = discover_batch(folder)
     if problems or not sets:
         sys.exit("Batch not run; fix these first:\n  " + "\n  ".join(problems or [f"no benchmarks found in {folder}"]))
+    if list_only:
+        print(f"would transcribe {len(sets)} song(s) from {folder}; nothing is written")
+        print_sets(sets)
+        return
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(report_dir, exist_ok=True)
     bench_convert.resolve([os.path.join(folder, b) for b, _ in sets], strict=False)    # all .mscz benchmarks in one MuseScore launch

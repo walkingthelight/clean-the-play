@@ -53,5 +53,33 @@ class RegenerateList(unittest.TestCase):
         self.assertNotIn('second-song', out)
 
 
+class BatchAndSingleList(unittest.TestCase):
+    def run_main(self, names, *argv):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / 'in'
+            folder.mkdir()
+            for name in names:
+                (folder / name).write_bytes(b'invented')
+            before, out = snapshot(Path(d)), io.StringIO()
+            with mock.patch.object(bench_convert, 'resolve') as convert, mock.patch.object(run, 'process_paths') as process, \
+                    mock.patch.object(sys, 'argv', ['run', *argv, str(folder), *(['--out', str(Path(d) / 'out')] if '--batch' in argv else [])]), \
+                    contextlib.redirect_stdout(out):
+                run.main()
+            self.assertEqual(snapshot(Path(d)), before)
+            convert.assert_not_called()
+            process.assert_not_called()
+            return out.getvalue()
+
+    def test_batch_lists_and_writes_nothing(self):
+        out = self.run_main(('first_benchmark.mscz', 'first_play.mid', 'second_benchmark.mxl', 'second_play2.mid'), '--batch', '--list')
+        for name in ('first_benchmark.mscz', 'first_play.mid', 'second_benchmark.mxl', 'second_play2.mid'):
+            self.assertIn(name, out)
+
+    def test_single_folder_lists_and_writes_nothing(self):
+        out = self.run_main(('first_benchmark.mscz', 'take.mid'), '--list')
+        for name in ('first_benchmark.mscz', 'take.mid'):
+            self.assertIn(name, out)
+
+
 if __name__ == '__main__':
     unittest.main()

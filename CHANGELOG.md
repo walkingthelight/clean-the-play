@@ -5,6 +5,7 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 ## 2026-12-29
 ### Fixed
 - `--regenerate --list` ignored `--list` and redid every song. It now only shows what would be redone and writes nothing.
+- `--list` was also ignored by `--batch` and single-folder runs, which now only list and write nothing.
 
 ## 2026-12-22 (docs)
 ### Changed
