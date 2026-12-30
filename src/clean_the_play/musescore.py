@@ -107,11 +107,11 @@ def reset_beams(mscz):
             z.writestr(i, d)
 
 
-def _convert(jobs, tmp, style=False):
+def _convert(jobs, tmp, style=False, beams=True):
     """Convert [(source, target)] with MuseScore. Starting MuseScore takes far longer than a conversion, so they all go in one launch; a file that
     launch did not make (one bad score can stop the rest) gets a launch of its own. Each result is made in a folder of its own in
     tmp, under the target's name (MuseScore names the score inside a .mscz after the file), and moved into place, so a target that
-    could not be made keeps its old file. Returns the set of targets made."""
+    could not be made keeps its old file. beams=False leaves the beams of a .mscz as they are. Returns the set of targets made."""
     tmp = Path(tmp)
     extra = []
     if style:
@@ -130,7 +130,7 @@ def _convert(jobs, tmp, style=False):
         if not made.exists():
             subprocess.run([str(MSCORE), '-f', *extra, '-o', str(made), str(a)], capture_output=True)
         if made.exists():
-            if b.suffix == '.mscz':
+            if beams and b.suffix == '.mscz':
                 reset_beams(made)
             shutil.move(made, b)
             done.add(b)
@@ -145,3 +145,8 @@ def mxls_to_mscz(jobs, tmp):
 def msczs_to_mxl(jobs, tmp):
     """Export [(.mscz, .mxl)] (scratch copies for the stages that read MusicXML). Returns the set of .mxl paths made."""
     return _convert(jobs, tmp)
+
+
+def resave(jobs, tmp):
+    """Save [(.mscz, new .mscz)] again in this MuseScore's own file format, beams as they are. Returns the set of new files made."""
+    return _convert(jobs, tmp, beams=False)

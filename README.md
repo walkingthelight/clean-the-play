@@ -97,6 +97,7 @@ The pipeline runs left to right; each stage reads what the one before it wrote.
 | Audio | `ctp-full-mp3` | `full_to_mp3`, `musescore` | MP3 of each combined score, played by Muse Sounds: the melody (on an alto, tenor, baritone or soprano sax, [by its range](#audio-quartet-presets)) over the Piano part, or (older `--no-piano` scores only) the three lines on a chosen instrument quartet ([presets](#audio-quartet-presets)) |
 | Utilities | `ctp-sax-benchmarks` | `sax_benchmarks` | Turns each benchmark file's melody into an alto, tenor, baritone or soprano sax, by range, and marks it *mf* at the start (`--list` only shows the choices) |
 | | `ctp-unroll` | `unroll_benchmark` | Writes a rolled benchmark out in playing order, to check it by eye |
+| | `ctp-add-chords` | `add_chords` | Copies the chord symbols of a fuller MuseScore file (same name, in `--fuller DIR`) into a copy of the benchmark, in the right key; only where the melodies clearly line up, and lists everything it does not place. Reports only, unless `--apply` |
 
 Each module's docstring lists its options; run any of them as `python3 -m clean_the_play.<module>`.
 

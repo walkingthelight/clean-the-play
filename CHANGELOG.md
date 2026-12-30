@@ -2,6 +2,10 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-29 (chords)
+### Added
+- `ctp-add-chords --fuller DIR` copies the chord symbols of a fuller MuseScore file into a copy of the benchmark, in its own folder (`add_chords.py`). Pairs go by name. The melodies have to line up in exactly one way (bars, pickup, key, repeats, at least 90% of the melody bars the same), in any key and with extra bars allowed before and after. A chord goes only into a bar that is the same in both; every other chord, and every benchmark without a clear match, is listed with the reason and the share of bars that match. Nothing is written without `--apply`, and neither original is ever changed.
+
 ## 2026-12-29
 ### Fixed
 - `--regenerate --list` ignored `--list` and redid every song. It now only shows what would be redone and writes nothing.
