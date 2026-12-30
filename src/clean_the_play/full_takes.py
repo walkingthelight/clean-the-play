@@ -22,7 +22,7 @@ then
 --octaves fold (default) | exact: fold writes every note at its sounding pitch nearest the benchmark, one vote per pitch class, with a take's
 own extra octaves kept as separate doubling notes (see dedupe_takes.py); exact votes on exact pitches.
 --tol (default 1): notes of one pitch whose onsets are within that many sixteenths count as the same note (each take votes
-once); 0 = exact onsets only. Unique notes keep their own onset.
+once; its second strike of that pitch is a note of its own); 0 = exact onsets only. Unique notes keep their own onset.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
 Rare reads like an instrument part: Common plus the Rare notes. Each visible rest in the first Rare staff is replaced by Common's notes
 and rests over the same time when that fits whole (see fill_rare: nothing in Rare is cut, moved or changed). --no-rare-fill leaves the Rare
@@ -372,13 +372,21 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
     return sc, stats
 
 
+def within_melody(events, flat):
+    """The events of one take that belong in a full take: it starts and ends with the benchmark's melody. A note struck before the first
+    melody note or once the last one has ended is left out; one held past that end is cut there."""
+    first, end = flat[0]['slot'], round((flat[-1]['beat'] + flat[-1]['dur']) * 4)
+    return [dict(e, dur=min(e['dur'], end - e['on'])) for e in events if first <= e['on'] < end]
+
+
 class BarsDiffer(Exception):
     """The plays of a song do not all have the same bars; .args[0] is the file that differs."""
 
 
 def gather(files):
     """Load every play of a song. Returns ((root, part, measures, flat, info), takes) where takes are
-    (label, name, events) with the play's date tag in front of each take's own label. The first play's score is the template.
+    (label, name, events) with the play's date tag in front of each take's own label, cut to the melody (within_melody).
+    The first play's score is the template.
     Raises BarsDiffer when a play's bars differ from the first one's."""
     first, takes = None, []
     for f in files:
@@ -390,7 +398,7 @@ def gather(files):
             raise BarsDiffer(os.path.basename(f))
         tag = NAME_RE.match(os.path.basename(f))
         tag = tag.group('date') + (f"_{tag.group('n')}" if tag.group('n') else '')
-        takes += [(f"{tag} {lab}", f"{tag} {nm}", ev) for lab, nm, ev in tk]
+        takes += [(f"{tag} {lab}", f"{tag} {nm}", within_melody(ev, flat)) for lab, nm, ev in tk]
     return first[0], takes
 
 

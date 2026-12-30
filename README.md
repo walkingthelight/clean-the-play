@@ -77,6 +77,7 @@ ctp-full-mp3
 - A bar is *skipped* and labeled when too few of its melody notes were found, its timing is too far from a steady tempo, or the
   extra notes can't be placed. The report says why.
 - A take that comes back to bars it already played goes on a shared `Scrap` staff; a stretch shorter than six bars is only logged.
+- What is played under the melody's last held note is kept until that note ends.
 - Takes are only ever compared with the benchmark, not each other, until you build the deduplicated and combined scores.
 
 ## The scripts

@@ -33,6 +33,7 @@ def make_report(bench_name, measures, results):
          "- A take that comes back to bars it already played (a restart with no marker) puts that stretch on a shared `Scrap` staff, labelled with the take it came from. A stretch of fewer than 6 bars is only logged, never notated.",
          "- Each melody note is located in the live take as a chord whose top note matches it. That chord is placed at the melody note's exact beat; bass and inner notes struck within 0.25 s before it (or quietly after it) join the chord.",
          "- A take may start late, jump ahead or stop early; the bars it did not play stay empty.",
+         "- What is played while the melody's last note is held is kept, up to that note's written end.",
          "- A bar is **skipped** (blank, labelled with the reason) when: fewer than 60% of its melody notes were found with the right pitch; its melody-anchored chords sit more than 1 felt beat from steady local tempo; or extra notes cannot be placed without colliding with melody-anchored chords. The next bar restarts alignment from scratch.",
          "- Wrong notes, missing melody notes and extra chords are kept/flagged, not corrected. Chords are capped at 4 notes. Note lengths are rounded to eighths (min. eighth), cut off at the next chord.\n"]
     for r in results:

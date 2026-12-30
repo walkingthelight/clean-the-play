@@ -6,6 +6,11 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 ### Fixed
 - `--regenerate --list` ignored `--list` and redid every song. It now only shows what would be redone and writes nothing.
 - `--list` was also ignored by `--batch` and single-folder runs, which now only list and write nothing.
+- Combined scores lost a repeated note when a take struck one pitch twice a sixteenth apart: both strikes went into one merged note. A merged note now takes one strike of a pitch from each take, and the second strike is a note of its own (`dedupe_takes.onset_clusters`). One note that the takes start a sixteenth apart is still one note. Dedupes match exact onsets and do not change.
+- What is played while the melody's last note is held was dropped. It is now transcribed in place, up to that note's written end, in the transcripts, dedupes and combined scores. Notes there that happen to repeat a few notes of the melody no longer count as a false start.
+- When the root is struck under a last note of the same name, the strike nearest the tempo is the melody note, not the latest one.
+### Changed
+- Combined scores start and end with the melody: a note held past the last melody note's end is cut there, and one struck outside the melody is left out (`full_takes.within_melody`).
 
 ## 2026-12-22 (docs)
 ### Changed

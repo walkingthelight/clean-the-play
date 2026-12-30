@@ -27,6 +27,7 @@ SPB_MIN, SPB_MAX = 0.25, 3.0   # plausible seconds per beat (240..20 bpm)
 PAUSE_MIN_S = 1.0         # a gap between melody notes is a pause if it runs this much over the run's own tempo...
 PAUSE_RATIO = 2.0         # ...and is more than this many times as long as that tempo predicts
 GRID = 0.5                # beats; eighth note
+TAIL_ANCHORS = 4          # the tempo at the melody's last note is that of this many melody notes
 MIN_RUN_BARS = 6          # a stretch of fewer bars than this is logged, never notated
 
 def theil_sen(pts):
@@ -78,6 +79,21 @@ def analyse_take(cl, flat, off, cost, path, take):
             path[first], path[j] = [path[j][0], 0], [path[j][0], 1]
             log.append(f"{cl[first]['t0']:.2f}s: first strike of a re-struck held note taken as the melody note")
         prev_anchor = first if first is not None else j
+    # The same for the melody's last note when a later strike has its name in another octave (the root under a final tonic): of all the
+    # strikes with that name since the note before it, the melody note is the one nearest to where the tempo puts it.
+    anchors = [j for j in range(N) if path[j][1] == 0]
+    for i, j in enumerate(anchors):
+        lead = anchors[max(0, i - TAIL_ANCHORS):i]
+        steps = [(cl[b]['top_on'] - cl[a]['top_on']) / (flat[path[b][0]]['beat'] - flat[path[a][0]]['beat'])
+                 for a, b in zip(lead, lead[1:]) if 0 < path[b][0] - path[a][0] <= 3]
+        if path[j][0] != len(flat) - 1 or not steps or not 0 < path[j][0] - path[lead[-1]][0] <= 3:
+            continue
+        due = cl[lead[-1]]['top_on'] + (flat[-1]['beat'] - flat[path[lead[-1]][0]]['beat']) * statistics.median(steps)
+        same = [q for q in range(lead[-1] + 1, j + 1) if (cl[q]['top'] - cl[j]['top']) % 12 == 0 and (q == j or cl[q]['vmax'] > QUIET_VEL)]
+        best = min(same, key=lambda q: (abs(cl[q]['top_on'] - due), q))
+        if best != j:
+            path[best], path[j] = [path[j][0], 0], [path[j][0], 1]
+            log.append(f"{cl[best]['t0']:.2f}s: taken as the melody's last note, not the same note in another octave at {cl[j]['t0']:.2f}s")
     path = [tuple(x) for x in path]
 
     anchor_js = [j for j in range(N) if path[j][1] == 0]
@@ -189,7 +205,15 @@ def resolve_slots(extras, events, mlen):
     return kept, notes
 
 
+def long_enough(run, kof, flat):
+    """True when a run is written out: MIN_RUN_ANCHORS matched notes or more, over MIN_RUN_BARS bars or more."""
+    return len(run) >= MIN_RUN_ANCHORS and flat[kof[run[-1]]]['mi'] - flat[kof[run[0]]]['mi'] + 1 >= MIN_RUN_BARS
+
+
 def build_instances(A, flat, measures):
+    """The bars of every run of a take, in the order played, and a log of the false starts. A run that reaches the melody's last note
+    also keeps what is played while that note is held (it starts before the note's written end); bars after the one the note is struck
+    in are marked tail=True. Anything before a run's first matched note, or later than that, is not notated."""
     cl, chord, kof, runs = A['cl'], A['chord'], A['kof'], A['runs']
     off = A['off']
     out = []          # output measure instances in performance order
@@ -256,12 +280,22 @@ def build_instances(A, flat, measures):
         for j in A['free_extras']:
             if not (first_j < j < last_j):
                 nxt = [r for r in runs if r[0] > j]
+        tail_end = None                         # beat at which the melody's last note ends, when this run plays it
+        if anc[-1]['k'] == len(flat) - 1:
+            tail_end = anc[-1]['b'] + anc[-1]['f']['dur']
+            until = min((r[0] for r in runs[ri + 1:] if long_enough(r, kof, flat)), default=len(cl))
+            # chance matches with an earlier bit of the melody, too short to be written out, are accompaniment under this note
+            loose = set(A['free_extras']) | {j for r in runs[ri + 1:] for j in r if cl[j]['vmax'] > QUIET_VEL}
+            run_extras += [j for j in range(last_j + 1, until) if j in loose]
+        steps = [(b['t'] - a['t']) / (b['b'] - a['b']) for i, (a, b) in enumerate(zip(anc, anc[1:]), 1) if i not in pause_before]
+        s_tail = statistics.median(steps[-(TAIL_ANCHORS - 1):]) if steps else s_run
         # place every free extra of this run: bar and eighth slot from the time map. An extra that
         # rounds onto the bar line belongs on beat 1 of the next bar, not nowhere.
         placed = {}
         for j in run_extras:
-            tb, pre = place_extra(cl[j]['top_on'])
-            mj = next((i for i in range(mi0, mi1 + 1)
+            tail = j > last_j
+            tb, pre = (anc[-1]['b'] + (cl[j]['top_on'] - anc[-1]['t']) / s_tail, None) if tail else place_extra(cl[j]['top_on'])
+            mj = next((i for i in range(mi0, len(measures) if tail else mi1 + 1)
                        if measures[i]['start'] <= tb < measures[i]['start'] + measures[i]['len']), None)
             if mj is None:
                 continue
@@ -269,15 +303,17 @@ def build_instances(A, flat, measures):
                 st = anc[pre]['f']['pos']       # exactly the melody chord's own slot
             else:
                 st = rnd_grid(tb - measures[mj]['start'])
+            if tail and measures[mj]['start'] + st >= tail_end - 1e-6:
+                continue                        # after the melody has ended
             if st >= measures[mj]['len']:
-                if mj + 1 <= mi1:
+                if mj + 1 <= mi1 or tail:
                     mj, st = mj + 1, 0.0
                 else:
                     st = measures[mj]['len'] - GRID
             placed.setdefault(mj, []).append(dict(
                 pre=pre is not None, start=st, true=tb - measures[mj]['start'], pitches=sorted(n[2] for n in cl[j]['notes'])[:MAX_NOTES],
                 top_on=cl[j]['top_on'], top_off=cl[j]['top_off'], kind='extra', j=j))
-        for mi in range(mi0, mi1 + 1):
+        for mi in range(mi0, max([mi1, *placed]) + 1):
             m = measures[mi]
             expected = m['attacks']
             mlen = m['len']
@@ -331,7 +367,8 @@ def build_instances(A, flat, measures):
                 ch = chord[a['j']]
                 events.append(dict(start=a['f']['pos'], pitches=sorted(ch), top_on=cl[a['j']]['top_on'],
                                    top_off=cl[a['j']]['top_off'], kind='melody', k=a['k']))
-            ex, merge_notes = resolve_slots(placed.get(mi, []), events, mlen)
+            room = mlen if tail_end is None else min(mlen, tail_end - m['start'])      # nothing is moved past the melody's end
+            ex, merge_notes = resolve_slots(placed.get(mi, []), events, room)
             events.extend(ex)
             flags.extend(merge_notes)
             ok = not reasons
@@ -365,7 +402,7 @@ def build_instances(A, flat, measures):
             out.append(dict(run=ri, score_m=m['number'], mi=mi, ok=ok, reasons=reasons, flags=flags,
                             events=events if ok else [], n_expected=len(expected), n_good=len(good),
                             n_wrong=len(wrong), bpm=bpm, maxdev=maxdev, early=early,
-                            t0=in_m[0]['t'] if in_m else None, take=A['take'], pause=pause_note))
+                            t0=in_m[0]['t'] if in_m else None, take=A['take'], pause=pause_note, tail=mi > mi1))
     return out, stray
 
 
@@ -489,8 +526,9 @@ def assign_staves(takes):
         for r, bars in sorted(runs.items()):
             bars.sort(key=lambda x: x['mi'])
             span = f"{bars[0]['score_m']}-{bars[-1]['score_m']}" if len(bars) > 1 else f"{bars[0]['score_m']}"
-            if len(bars) < MIN_RUN_BARS:
-                log.append(f"take {tno}: {len(bars)} bar(s) at score m.{span}, fewer than {MIN_RUN_BARS}; not notated")
+            n_melody = sum(1 for x in bars if not x.get('tail'))          # bars added under the held last note do not count
+            if n_melody < MIN_RUN_BARS:
+                log.append(f"take {tno}: {n_melody} bar(s) at score m.{span}, fewer than {MIN_RUN_BARS}; not notated")
                 continue
             cands.append((r, bars, span))
         if not cands:
