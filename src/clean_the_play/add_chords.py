@@ -610,14 +610,13 @@ def run(bench_dir, full_dir, out_dir, songs=(), apply=False, given=None):
                     out_dir.mkdir(parents=True, exist_ok=True)
                     try:
                         with open(target, 'xb') as fh:      # never over a file that is there
-                            try:
-                                fh.write(new.read_bytes())
-                            except OSError:
-                                target.unlink()              # half a file would count as done next time
-                                raise
+                            fh.write(new.read_bytes())
                     except FileExistsError:
                         problems.append((b, f"{target.name} is already there; left as it is"))
                         continue
+                    except OSError:                          # the error may only come at closing; half a file would count as done next time
+                        target.unlink(missing_ok=True)
+                        raise
                 good[b] = text
             except Exception as e:     # one odd file never stops the others
                 problems.append((b, f"could not be done: {type(e).__name__}: {e}"))

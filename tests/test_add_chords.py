@@ -413,13 +413,23 @@ class WholeRun(unittest.TestCase):
         self.files('full', {'a.mscz': score(TUNE, chords=self.CHORDS)})
         real = open
 
+        class Full:                 # like a full disk: the write is buffered and the error comes when the file is closed
+            def __init__(self, f):
+                self.f = f
+
+            def write(self, data):
+                return self.f.write(data[:100])
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.f.close()
+                raise OSError(28, 'No space left on device')
+
         def half(path, mode='r', *a, **k):
             f = real(path, mode, *a, **k)
-            if mode == 'xb':
-                def broken(data):
-                    raise OSError(28, 'No space left on device')
-                f.write = broken
-            return f
+            return Full(f) if mode == 'xb' else f
         with mock.patch.object(C, 'open', half, create=True):
             self.assertIn('No space left', self.run_it('--apply'))
         self.assertEqual(self.made(), [])
