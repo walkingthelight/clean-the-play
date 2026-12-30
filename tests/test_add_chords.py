@@ -401,6 +401,29 @@ class WholeRun(unittest.TestCase):
         self.assertRegex(out.getvalue(), r'nosuch: no benchmark has this name')
         self.assertRegex(out.getvalue(), r'gone_benchmark: it is in iCloud')
 
+    def test_an_mxl_beside_an_mscz_held_in_icloud_is_not_used(self):
+        self.files('bench', {'a_benchmark.mxl': score(TUNE)})
+        (self.d / 'bench' / '.a_benchmark.mscz.icloud').write_bytes(b'x')
+        self.files('full', {'a.mscz': score(TUNE, chords=self.CHORDS)})
+        self.assertIn('it is in iCloud', self.run_it('--apply'))
+        self.assertEqual(self.made(), [])
+
+    def test_a_copy_that_cannot_be_written_in_full_is_removed(self):
+        self.files('bench', {'a_benchmark.mscz': score(TUNE)})
+        self.files('full', {'a.mscz': score(TUNE, chords=self.CHORDS)})
+        real = open
+
+        def half(path, mode='r', *a, **k):
+            f = real(path, mode, *a, **k)
+            if mode == 'xb':
+                def broken(data):
+                    raise OSError(28, 'No space left on device')
+                f.write = broken
+            return f
+        with mock.patch.object(C, 'open', half, create=True):
+            self.assertIn('No space left', self.run_it('--apply'))
+        self.assertEqual(self.made(), [])
+
     def test_the_output_folder_cannot_be_one_of_the_others(self):
         for f in ('bench', 'full'):
             with self.assertRaises(SystemExit):

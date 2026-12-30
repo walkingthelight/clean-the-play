@@ -508,7 +508,10 @@ def pair_up(bench_dir, full_dir, songs=(), given=None):
             else:
                 alone.append((b, f"{f.name} is in iCloud and not on this Mac; download it first"))
         return pairs, alone, [f.relative_to(full_dir) for f in away]
+    stale = {f.stem.lower() for f in held if f.suffix.lower() == '.mscz'}       # its .mxl is older than what iCloud holds
     for b in ledger.pick_benchmarks(ledger._listed(str(bench_dir), ledger.BENCH_EXTS)):
+        if os.path.splitext(b)[0].lower() in stale:
+            continue
         key = ledger.loose_key(b)
         if songs and key not in songs:
             continue
@@ -607,7 +610,11 @@ def run(bench_dir, full_dir, out_dir, songs=(), apply=False, given=None):
                     out_dir.mkdir(parents=True, exist_ok=True)
                     try:
                         with open(target, 'xb') as fh:      # never over a file that is there
-                            fh.write(new.read_bytes())
+                            try:
+                                fh.write(new.read_bytes())
+                            except OSError:
+                                target.unlink()              # half a file would count as done next time
+                                raise
                     except FileExistsError:
                         problems.append((b, f"{target.name} is already there; left as it is"))
                         continue
