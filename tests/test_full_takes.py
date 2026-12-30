@@ -32,8 +32,9 @@ class Clustering(unittest.TestCase):
     def test_near_onsets_are_one_note_and_each_take_votes_once(self):
         takes = [take('a', (0, 60)), take('b', (1, 60)), take('c', (0, 60), (1, 60))]
         notes = F.cluster_notes(takes, 1)
-        self.assertEqual(list(notes), [(0, 60)])
-        self.assertEqual([ti for ti, _ in notes[(0, 60)]], [0, 1, 2])     # c is counted once, with its nearest event
+        self.assertEqual(sorted(notes), [(0, 60), (1, 60)])
+        self.assertEqual([ti for ti, _ in notes[(0, 60)]], [0, 1, 2])     # c votes once here, with its nearest strike
+        self.assertEqual([ti for ti, _ in notes[(1, 60)]], [2])           # its second strike is a note of its own
         self.assertEqual(notes[(0, 60)][2][1]['on'], 0)
 
     def test_tolerance_zero_keeps_exact_onsets(self):
