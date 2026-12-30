@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
 from fractions import Fraction as Fr
@@ -142,6 +143,7 @@ class LiningUp(unittest.TestCase):
         m = match(score(TUNE), score(other))
         self.assertFalse(m.clear)
         self.assertEqual(m.percent, 41)
+        self.assertIn('differing: bar(s) 3, 4, 5', ' '.join(m.reasons))
 
     def test_a_tune_that_fits_in_two_places(self):
         m = match(score(TUNE), score(TUNE * 2))
@@ -204,6 +206,9 @@ MSCX = """<museScore version="4.70"><Score><Part id="1"><Staff id="1"/><Instrume
 
 
 class Placing(unittest.TestCase):
+    def test_a_long_note_has_a_length(self):
+        self.assertEqual(C.length_of(ET.fromstring('<Rest><durationType>long</durationType></Rest>')), 16)
+
     def test_positions_through_tuplets_grace_notes_and_dots(self):
         m = ET.fromstring(MSCX).findall('.//Measure')
         self.assertEqual([p for p, _ in C.voice_starts(m[0].find('voice'))[0]], [0, Fr(2), Fr(7, 3), Fr(8, 3), Fr(3), Fr(15, 4)])
@@ -368,6 +373,33 @@ class WholeRun(unittest.TestCase):
         self.assertRegex(out.getvalue(), r'b_benchmark: MuseScore could not read b.mscz')
         self.assertRegex(out.getvalue(), r'c_benchmark: c.mscz could not be read')
         self.assertEqual(self.made(), [])
+
+    def test_one_odd_file_does_not_stop_the_run(self):
+        self.files('bench', {'a_benchmark.mscz': score(TUNE), 'b_benchmark.mscz': score(TUNE)})
+        self.files('full', {'a.mscz': score(TUNE, chords=self.CHORDS), 'b.mscz': score(TUNE, chords=self.CHORDS)})
+        real = C.read_chords
+
+        def breaks(root):
+            if not breaks.done:
+                breaks.done = True
+                raise AttributeError('boom')
+            return real(root)
+        breaks.done = False
+        with mock.patch.object(C, 'read_chords', side_effect=breaks):
+            text = self.run_it('--apply')
+        self.assertRegex(text, r'a_benchmark: could not be done: AttributeError: boom')
+        self.assertEqual(self.made(), ['b_benchmark.mscz'])
+
+    def test_a_benchmark_in_icloud_and_a_name_that_matches_nothing_are_listed(self):
+        self.files('bench', {'a_benchmark.mscz': score(TUNE)})
+        (self.d / 'bench' / '.gone_benchmark.mscz.icloud').write_bytes(b'x')
+        self.files('full', {'a.mscz': score(TUNE, chords=self.CHORDS)})
+        out = io.StringIO()
+        with redirect_stdout(out):
+            C.main(['nosuch', 'a', '--fuller', str(self.d / 'full'), '--benchmarks', str(self.d / 'bench'), '--out', str(self.d / 'out')])
+            C.main(['--fuller', str(self.d / 'full'), '--benchmarks', str(self.d / 'bench'), '--out', str(self.d / 'out')])
+        self.assertRegex(out.getvalue(), r'nosuch: no benchmark has this name')
+        self.assertRegex(out.getvalue(), r'gone_benchmark: it is in iCloud')
 
     def test_the_output_folder_cannot_be_one_of_the_others(self):
         for f in ('bench', 'full'):

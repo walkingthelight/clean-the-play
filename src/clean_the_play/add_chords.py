@@ -201,7 +201,9 @@ def match(bench, full):
             out.append(f"{missing} of the benchmark's {n} bars have no bar opposite them")
         good = sum(same[i] for i in sung)
         if good * 100 < MIN_PERCENT * len(sung):
-            out.append(f"only {good} of {len(sung)} melody bars are the same ({good * 100 // len(sung)}%)")
+            off = [str(bench.numbers[i]) for i in sung if not same[i]]
+            out.append(f"only {good} of {len(sung)} melody bars are the same ({good * 100 // len(sung)}%), differing: bar(s) "
+                       + ', '.join(off[:20]) + (f" and {len(off) - 20} more" if len(off) > 20 else ''))
         out += [f"the {w} melody bar (bar {bench.numbers[i]}) differs" for w, i in (('first', sung[0]), ('last', sung[-1])) if not same[i]]
         pairs = [(i, order[start + i]) for i in range(n) if 0 <= start + i < len(order)]
         odd = [(i, bench.lengths[0][i], full.lengths[line.part][w]) for i, w in pairs if bench.lengths[0][i] != full.lengths[line.part][w]]
@@ -261,7 +263,7 @@ class Chord:
     element: object = field(default=None, compare=False)              # the symbol as the file has it
 
 
-DURATIONS = {'longa': 16, 'breve': 8, 'whole': 4, 'half': 2, 'quarter': 1, 'eighth': Fr(1, 2)}
+DURATIONS = {'long': 16, 'longa': 16, 'breve': 8, 'whole': 4, 'half': 2, 'quarter': 1, 'eighth': Fr(1, 2)}
 GRACES = ('acciaccatura', 'appoggiatura', 'grace4', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after')
 
 
@@ -490,6 +492,13 @@ def pair_up(bench_dir, full_dir, songs=(), given=None):
     for f in away:
         fuller[ledger.loose_key(f.name[1:-len('.icloud')])].append(f)
     pairs, alone = [], []
+    held = [] if given is not None else [bench_dir / f.name[1:-len('.icloud')] for f in sorted(bench_dir.glob('.*.icloud'))
+                                         if f.name[:-len('.icloud')].lower().endswith(tuple(ledger.BENCH_EXTS))]
+    named = {ledger.loose_key(b.name) for b in ([b for b, _ in given] if given is not None else held)}
+    if given is None:
+        named |= {ledger.loose_key(b) for b in ledger._listed(str(bench_dir), ledger.BENCH_EXTS)}
+    alone += [(b, 'it is in iCloud and not on this Mac; download it first') for b in held if not songs or ledger.loose_key(b.name) in songs]
+    alone += [(bench_dir / s, 'no benchmark has this name' + (' in the --pairs file' if given is not None else '')) for s in sorted(set(songs) - named)]
     if given is not None:
         for b, f in given:
             if songs and ledger.loose_key(b.name) not in songs:
@@ -537,68 +546,74 @@ def run(bench_dir, full_dir, out_dir, songs=(), apply=False, given=None):
         made = M.mxls_to_mscz(old, tmp) | M.resave(new, tmp)
         read = M.msczs_to_mxl([(x, x.with_suffix('.mxl')) for x in sorted(made)], tmp)
         for (b, f), (x, y) in jobs.items():
-            lost = [p.name for p, q in ((b, x), (f, y)) if q.with_suffix('.mxl') not in read]
-            if lost:
-                problems.append((b, 'MuseScore could not read ' + ' or '.join(lost)))
-                continue
-            bench, full = (read_tune(mxl_io.read_root(q.with_suffix('.mxl'))) for q in (x, y))
-            root, source = read_mscx(x), read_mscx(y)
-            chords, bad = read_chords(source)
-            have, odd = read_chords(root)
-            had = len(have) + len(odd)
-            if not chords and not bad:
-                problems.append((b, f"{f.name} has no chords"))
-                continue
-            m = match(bench, full)
-            if not m.clear:
-                problems.append((b, f"no clear match with {f.name} ({m.percent}% of the melody bars are the same): " + '; '.join(m.reasons)
-                                 + (f"; it already has {had} chord(s), {f.name} has {len(chords) + len(bad)}" if had else '')))
-                continue
-            if any(len(bars_of(staves(r)[0])) != len(t.numbers) for r, t in ((root, bench), (source, full))) or \
-                    {(c.bar, c.pos) for c in chords + [c for c, _ in bad]} != set().union(*full.chords_at):
-                problems.append((b, f"MuseScore's two ways of saving {f.name} do not show the chords in the same places"))
-                continue
-            placed, left = place(m, chords, bench, full)
-            left += [f"{name_of(c)} at beat {float(c.pos + 1):g} of bar {full.numbers[c.bar]} in the fuller file: {why}" for c, why in bad]
-            if not placed:
-                problems.append((b, f"none of the chords of {f.name} could be placed: " + '; '.join(left)))
-                continue
-            new_ones, compared = compare(placed, have, [c for c, _ in odd], bench)
-            if had and had >= len(chords) + len(bad):
-                new_ones = []
-            if not new_ones:
-                problems.append((b, f"already done: nothing to add to its {had} chord(s) from {f.name}" + ''.join(f"\n      {x}" for x in compared + left)))
-                continue
-            target = out_dir / f"{b.stem}.mscz"
-            text = [f"{len(new_ones)} chord(s) from {f.name}, {m.percent}% of the melody bars the same"
-                    + (f", moved {m.shift:+d} semitone(s)" if m.shift else '') + (f", from its bar {full.numbers[m.order[m.start]]}" if m.start else ''), left, compared]
-            if target.exists():
-                problems.append((b, f"{target.name} is already there; left as it is"))
-                continue
-            for c in new_ones:
-                put(root, c)
-            after = (sorted(have + new_ones, key=lambda c: (c.bar, c.pos)), sorted((c.bar, c.pos) for c, _ in odd))
-            new = tmp / 'new' / str(len(ready)) / target.name
-            new.parent.mkdir(parents=True)
-            write_copy(x, new, root, b if b.suffix.lower() == '.mscz' else None)
-            ready.append((b, new, target, after, bench, text))
+            try:
+                lost = [p.name for p, q in ((b, x), (f, y)) if q.with_suffix('.mxl') not in read]
+                if lost:
+                    problems.append((b, 'MuseScore could not read ' + ' or '.join(lost)))
+                    continue
+                bench, full = (read_tune(mxl_io.read_root(q.with_suffix('.mxl'))) for q in (x, y))
+                root, source = read_mscx(x), read_mscx(y)
+                chords, bad = read_chords(source)
+                have, odd = read_chords(root)
+                had = len(have) + len(odd)
+                if not chords and not bad:
+                    problems.append((b, f"{f.name} has no chords"))
+                    continue
+                m = match(bench, full)
+                if not m.clear:
+                    problems.append((b, f"no clear match with {f.name} ({m.percent}% of the melody bars are the same): " + '; '.join(m.reasons)
+                                     + (f"; it already has {had} chord(s), {f.name} has {len(chords) + len(bad)}" if had else '')))
+                    continue
+                if any(len(bars_of(staves(r)[0])) != len(t.numbers) for r, t in ((root, bench), (source, full))) or \
+                        {(c.bar, c.pos) for c in chords + [c for c, _ in bad]} != set().union(*full.chords_at):
+                    problems.append((b, f"MuseScore's two ways of saving {f.name} do not show the chords in the same places"))
+                    continue
+                placed, left = place(m, chords, bench, full)
+                left += [f"{name_of(c)} at beat {float(c.pos + 1):g} of bar {full.numbers[c.bar]} in the fuller file: {why}" for c, why in bad]
+                if not placed:
+                    problems.append((b, f"none of the chords of {f.name} could be placed: " + '; '.join(left)))
+                    continue
+                new_ones, compared = compare(placed, have, [c for c, _ in odd], bench)
+                if had and had >= len(chords) + len(bad):
+                    new_ones = []
+                if not new_ones:
+                    problems.append((b, f"already done: nothing to add to its {had} chord(s) from {f.name}" + ''.join(f"\n      {x}" for x in compared + left)))
+                    continue
+                target = out_dir / f"{b.stem}.mscz"
+                text = [f"{len(new_ones)} chord(s) from {f.name}, {m.percent}% of the melody bars the same"
+                        + (f", moved {m.shift:+d} semitone(s)" if m.shift else '') + (f", from its bar {full.numbers[m.order[m.start]]}" if m.start else ''), left, compared]
+                if target.exists():
+                    problems.append((b, f"{target.name} is already there; left as it is"))
+                    continue
+                for c in new_ones:
+                    put(root, c)
+                after = (sorted(have + new_ones, key=lambda c: (c.bar, c.pos)), sorted((c.bar, c.pos) for c, _ in odd))
+                new = tmp / 'new' / str(len(ready)) / target.name
+                new.parent.mkdir(parents=True, exist_ok=True)
+                write_copy(x, new, root, b if b.suffix.lower() == '.mscz' else None)
+                ready.append((b, new, target, after, bench, text))
+            except Exception as e:     # one odd file never stops the others
+                problems.append((b, f"could not be done: {type(e).__name__}: {e}"))
         # open every copy in MuseScore again
         back = M.resave([(new, tmp / f"back{i}.mscz") for i, (_, new, *_) in enumerate(ready)], tmp)
         read = M.msczs_to_mxl([(x, x.with_suffix('.mxl')) for x in sorted(back)], tmp)
         for i, (b, new, target, after, bench, text) in enumerate(ready):
-            x = tmp / f"back{i}.mscz"
-            if x.with_suffix('.mxl') not in read or chords_of(x) != after or read_tune(mxl_io.read_root(x.with_suffix('.mxl'))) != bench:
-                problems.append((b, 'the copy did not come back from MuseScore as it was written; not kept'))
-                continue
-            if apply:
-                out_dir.mkdir(parents=True, exist_ok=True)
-                try:
-                    with open(target, 'xb') as fh:      # never over a file that is there
-                        fh.write(new.read_bytes())
-                except FileExistsError:
-                    problems.append((b, f"{target.name} is already there; left as it is"))
+            try:
+                x = tmp / f"back{i}.mscz"
+                if x.with_suffix('.mxl') not in read or chords_of(x) != after or read_tune(mxl_io.read_root(x.with_suffix('.mxl'))) != bench:
+                    problems.append((b, 'the copy did not come back from MuseScore as it was written; not kept'))
                     continue
-            good[b] = text
+                if apply:
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    try:
+                        with open(target, 'xb') as fh:      # never over a file that is there
+                            fh.write(new.read_bytes())
+                    except FileExistsError:
+                        problems.append((b, f"{target.name} is already there; left as it is"))
+                        continue
+                good[b] = text
+            except Exception as e:     # one odd file never stops the others
+                problems.append((b, f"could not be done: {type(e).__name__}: {e}"))
     return good, problems, away
 
 
