@@ -22,13 +22,13 @@ QUIET_VEL = 20            # isolated extras at or below this velocity are treate
 MAX_NOTES = 4             # polyphony cap
 MIN_COVERAGE = 0.60       # fraction of a measure's melody notes that must be matched by the right pitch
 TIMING_TOL_BEATS = 1.0    # max deviation of a melody-anchored chord from steady local tempo
-MIN_RUN_ANCHORS = 3       # runs shorter than this are logged as false starts and not notated
+MIN_RUN_ANCHORS = 3       # runs shorter than this are logged as false starts and not on a take staff
 SPB_MIN, SPB_MAX = 0.25, 3.0   # plausible seconds per beat (240..20 bpm)
 PAUSE_MIN_S = 1.0         # a gap between melody notes is a pause if it runs this much over the run's own tempo...
 PAUSE_RATIO = 2.0         # ...and is more than this many times as long as that tempo predicts
 GRID = 0.5                # beats; eighth note
 TAIL_ANCHORS = 4          # the tempo at the melody's last note is that of this many melody notes
-MIN_RUN_BARS = 6          # a stretch of fewer bars than this is logged, never notated
+MIN_RUN_BARS = 6          # a stretch of fewer bars than this is logged and gets no staff
 
 def theil_sen(pts):
     """pts: list of (beat, time). Returns (intercept, slope) robustly."""
@@ -95,7 +95,8 @@ def analyse_take(cl, flat, off, cost, path, take):
             path[best], path[j] = [path[j][0], 0], [path[j][0], 1]
             log.append(f"{cl[best]['t0']:.2f}s: taken as the melody's last note, not the same note in another octave at {cl[j]['t0']:.2f}s")
     # A take that opens with something else: the aligner always takes the first strike as a melody note, so the note a stretch of melody
-    # starts on is looked for again: the strike with its name nearest to where the notes after it put it. With none, a wrong note that
+    # starts on is looked for again: the strike with its name nearest to where the notes after it put it, unless the first one has the name
+    # and is within TIMING_TOL_BEATS of there (a long note struck again with each chord). With none, a wrong note that
     # is more than TIMING_TOL_BEATS from there is not the melody either, and the stretch starts on the next note.
     anchors = [j for j in range(N) if path[j][1] == 0]
     follows = lambda a, b: 0 < path[b][0] - path[a][0] <= 3        # noqa: E731
@@ -109,7 +110,7 @@ def analyse_take(cl, flat, off, cost, path, take):
         due = cl[after[0]]['top_on'] - (flat[path[after[0]][0]]['beat'] - flat[k]['beat']) * spb
         same = [q for q in range(j, after[0]) if (cl[q]['top'] - off - flat[k]['midi']) % 12 == 0 and cl[q]['vmax'] > QUIET_VEL]
         best = min(same, key=lambda q: (abs(cl[q]['top_on'] - due), q), default=None)
-        if best == j or (best is None and abs(cl[j]['top_on'] - due) <= TIMING_TOL_BEATS * spb):
+        if best == j or ((best is None or j in same) and abs(cl[j]['top_on'] - due) <= TIMING_TOL_BEATS * spb):
             continue
         path[j] = [k, 1]
         if best is not None:
@@ -244,7 +245,7 @@ def build_instances(A, flat, measures):
     stray = []
     for ri, run in enumerate(runs):
         if len(run) < MIN_RUN_ANCHORS:
-            stray.append(f"{cl[run[0]]['t0']:.2f}s: false start of {len(run)} note(s) at score {'m.' if flat[kof[run[0]]]['measure'] != 'pickup' else ''}{flat[kof[run[0]]]['measure']}; not notated")
+            stray.append(f"{cl[run[0]]['t0']:.2f}s: false start of {len(run)} note(s) at score {'m.' if flat[kof[run[0]]]['measure'] != 'pickup' else ''}{flat[kof[run[0]]]['measure']}; not on a take staff")
             continue
         # anchors
         anc = []
@@ -310,6 +311,7 @@ def build_instances(A, flat, measures):
             until = min((r[0] for r in runs[ri + 1:] if long_enough(r, kof, flat)), default=len(cl))
             # chance matches with an earlier bit of the melody, too short to be written out, are accompaniment under this note
             loose = set(A['free_extras']) | {j for r in runs[ri + 1:] for j in r if cl[j]['vmax'] > QUIET_VEL}
+            loose |= {j for j, host in A['merged'].items() if host in loose}
             run_extras += [j for j in range(last_j + 1, until) if j in loose]
         steps = [(b['t'] - a['t']) / (b['b'] - a['b']) for i, (a, b) in enumerate(zip(anc, anc[1:]), 1) if i not in pause_before]
         s_tail = statistics.median(steps[-(TAIL_ANCHORS - 1):]) if steps else s_run
@@ -330,7 +332,7 @@ def build_instances(A, flat, measures):
             if tail and measures[mj]['start'] + st >= tail_end - 1e-6:
                 continue                        # after the melody has ended
             if st >= measures[mj]['len']:
-                if mj + 1 <= mi1 or tail:
+                if mj + 1 < len(measures) and (mj + 1 <= mi1 or tail):
                     mj, st = mj + 1, 0.0
                 else:
                     st = measures[mj]['len'] - GRID
@@ -421,7 +423,7 @@ def build_instances(A, flat, measures):
             if ok:
                 events.sort(key=lambda e: e['start'])
                 for i, e in enumerate(events):
-                    raw = beat_of(e['top_off']) - beat_of(e['top_on'])
+                    raw = (e['top_off'] - e['top_on']) / s_tail if e.get('j', -1) > last_j else beat_of(e['top_off']) - beat_of(e['top_on'])
                     d = max(GRID, rnd_grid(raw))
                     nxt = events[i + 1]['start'] if i + 1 < len(events) else mlen
                     e['dur'] = min(d, nxt - e['start'], mlen - e['start'])
@@ -537,7 +539,7 @@ def assign_staves(takes):
     """Lay every notated stretch (run) on a staff. takes: [(take number, insts of that take)], insts as build_instances made them.
     Returns (staves, log). A staff is dict(name, kind 'take' | 'scrap', bars {benchmark bar index: inst}, labels {bar index: text}).
 
-    * A stretch of fewer than MIN_RUN_BARS bars is logged and never notated.
+    * A stretch of fewer than MIN_RUN_BARS bars is logged and gets no staff; its notes go on the Unique staff (margins.py).
     * Each take gets one staff, "Take N", holding that take's longest stretch and any other stretch that does not share a bar
       with it (a pass that jumps ahead, or comes back to bars not yet played, stays on the same staff).
     * A stretch that does share a bar with a longer one is a restart without a marker. It goes to a shared "Scrap" staff (the
@@ -554,7 +556,7 @@ def assign_staves(takes):
             span = f"{bars[0]['score_m']}-{bars[-1]['score_m']}" if len(bars) > 1 else f"{bars[0]['score_m']}"
             n_melody = sum(1 for x in bars if not x.get('tail'))          # bars added under the held last note do not count
             if n_melody < MIN_RUN_BARS:
-                log.append(f"take {tno}: {n_melody} bar(s) at score m.{span}, fewer than {MIN_RUN_BARS}; not notated")
+                log.append(f"take {tno}: {n_melody} bar(s) at score m.{span}, fewer than {MIN_RUN_BARS}; not on a take staff")
                 continue
             cands.append((r, bars, span))
         if not cands:

@@ -3,6 +3,7 @@ import copy
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / 'src'), str(Path(__file__).resolve().parent)]
@@ -99,6 +100,47 @@ class Transcripts(unittest.TestCase):
         self.assertEqual(on_unique(sc), {-3: [50]})
 
 
+    def test_a_low_note_keeps_its_octave_and_gets_a_bass_clef(self):
+        sc, _, _ = transcript(tune(*SONG), ((None, None), [(-3, 33), (-2, 55)]))
+        self.assertEqual(on_unique(sc), {-3: [33], -2: [55]})
+        self.assertEqual(sc.findall('part')[-1].findtext('.//clef/sign'), 'F')
+
+    def test_the_same_pitch_held_over_a_bar_line_by_two_takes(self):
+        sc, _, _ = transcript(tune(*SONG), ((None, None), [(-6, 54, 3)]), ((None, None), [(-6, 54, 4)]))
+        want = [(-24, 12, 54), (-24, 16, 54)]
+        self.assertEqual(sorted((e['on'], e['dur'], e['pitch']) for e in margins.take_out(copy.deepcopy(sc))), want)
+        with tempfile.TemporaryDirectory() as d:
+            root = mxl_io.read_root(D.dedupe_score(copy.deepcopy(sc), d, 'a')[0])
+        self.assertEqual(sorted((e['on'], e['dur'], e['pitch']) for e in margins.take_out(root)), want)
+
+    def test_double_bars_and_the_tempo_mark(self):
+        bench = tune(*SONG)
+        bench[0].find('part/measure').insert(1, ET.fromstring('<direction><direction-type><metronome><beat-unit>quarter</beat-unit>'
+                                                              '<per-minute>90</per-minute></metronome></direction-type><sound tempo="90"/></direction>'))
+        sc, _, _ = transcript(align_lib.parse_score(bench[0]), ((None, None), [(-6, 50), (33, 49)]))
+        for p in sc.findall('part'):
+            styles = [m.findtext('barline/bar-style') for m in p.findall('measure')]
+            self.assertEqual([(i, x) for i, x in enumerate(styles) if x], [(1, 'light-light'), (9, 'light-light'), (10, 'light-heavy')])
+        self.assertEqual([i for i, m in enumerate(sc.find('part').findall('measure')) if m.find('.//metronome') is not None], [0])
+
+    def test_quiet_and_merged_notes_are_not_margin_notes(self):
+        sc, counts, _ = transcript(tune(*SONG), ((None, None), [(27, 55), (-.4, 50)]))      # 50 joins the first melody chord
+        self.assertEqual((on_unique(sc), counts['inside']), ({27: [55]}, 1))
+        _, _, ms, flat, fim, _ = tune(*SONG)
+        cl = align_lib.make_clusters(sorted([(f['beat'] * BEAT + 50, f['beat'] * BEAT + 50.4, f['midi'], 70) for f in flat] + [(63.5, 63.7, 55, T.QUIET_VEL)]))
+        A = T.analyse_take(cl, flat, 0, *align_lib.align(cl, flat, fim, 0), 0)
+        staves, _ = T.assign_staves([(1, T.build_instances(A, flat, ms)[0])])
+        self.assertEqual(margins.collect([A], staves, flat, ms), [])
+
+    def test_each_note_goes_by_the_tempo_nearest_to_it(self):
+        _, _, ms, flat, fim, _ = tune(*WALK, *WALK, [('C', 2), (None, 2)], [(None, 4)])
+        at = lambda b: 50 + (b * .5 if b <= 24 else 12 + (b - 24) * .8)        # noqa: E731    the second half is slower
+        cl = align_lib.make_clusters(sorted([(at(f['beat']), at(f['beat']) + .3, f['midi'], 70) for f in flat] + [(at(-3), at(-3) + .3, 50, 70), (at(52), at(52) + .3, 49, 70)]))
+        A = T.analyse_take(cl, flat, 0, *align_lib.align(cl, flat, fim, 0), 0)
+        staves, _ = T.assign_staves([(1, T.build_instances(A, flat, ms)[0])])
+        self.assertEqual([(n['on'] / 4, n['pitch']) for n in margins.collect([A], staves, flat, ms)], [(-3, 50), (52, 49)])
+
+
 class Readers(unittest.TestCase):
     def setUp(self):
         self.sc, _, self.plain = transcript(tune(*SONG), ((None, None), [(-6, 50), (25, 55), (27, 53), (33, 49)]), ((4, None), [(1.5, 49)]))
@@ -135,6 +177,14 @@ class Readers(unittest.TestCase):
                 full, _ = F.full_score('my-tune', [f])
                 got.append((mxl_io.score_text(full), F.tally([f], .5, .2, 1)))
         self.assertEqual(got[0], got[1])
+
+    def test_an_extra_bar_deleted_by_hand_is_refused_not_read_wrong(self):
+        for k in (0, -1):
+            sc = copy.deepcopy(self.sc)
+            for p in sc.findall('part'):
+                p.remove(p.findall('measure')[k])
+            with self.assertRaisesRegex(SystemExit, 'extra bars'):
+                align_lib.parse_score(sc)
 
     def test_extend_notes_leaves_the_unique_staff_alone(self):
         before = mxl_io.score_text(self.sc.findall('part')[-1])

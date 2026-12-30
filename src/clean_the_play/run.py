@@ -38,7 +38,8 @@ lengthened to match; see that script for what is left alone); the run prints how
 Single set: FOLDER's top level holds exactly one benchmark (.mscz or .mxl) and any number of .mid/.midi takes. Subfolders
 are archives of finished work and are never read. Writes, into FOLDER:
   <midi stem>_transcribed.mxl           one per MIDI file: the benchmark, then one single-treble-staff part per take ("Take N") and
-                                        "Scrap" parts for restarts, all bar for bar under the benchmark (see transcribe.assign_staves)
+                                        "Scrap" parts for restarts, all bar for bar under the benchmark (see transcribe.assign_staves), and a
+                                        "Unique" part for what was played outside the melody (margins.py)
   <benchmark stem>_transcription_report.md      (in FOLDER/_reports when that folder exists)
 
 Batch: FOLDER holds several sets named <song>_benchmark.mscz (or .mxl) with <song>_play.mid (or <song>_play2.mid, ...).
@@ -50,6 +51,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 
 from . import paths
 from .align_lib import parse_score
@@ -220,8 +222,8 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
             paths_ = [os.path.join(plays_dir, p) for p in plays]
             stats = process_paths(os.path.join(benchmarks_dir, bench), paths_, out_dir, report_dir, report_path=rep,
                                   stems={p: new_name[p] for p in paths_}, dedupe_dir=dedupe_dir)
-        except SystemExit as e:      # a refused benchmark stops that song only; its plays stay pending
-            print(f"  not processed (plays stay in {plays_dir}): {e}")
+        except (SystemExit, Exception) as e:      # a refused benchmark, or anything else, stops that song only; its plays stay pending
+            print(f"  not processed (plays stay in {plays_dir}): {why(e)}")
             continue
         log_rows = []
         for st in stats:
@@ -242,10 +244,29 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
         print("\nBAD RUNS (over 40% skipped, usually an unusable play, not a tool fault):\n  " + "\n  ".join(bad_runs))
 
 
+def why(e):
+    """An error in one line: a refusal's own words, anything else with its type."""
+    return str(e) if isinstance(e, SystemExit) else f"{type(e).__name__}: {e}"
+
+
+def put_in_place(made, dest):
+    """Copy a finished file over `dest` in one step, so `dest` is never half written. An .mxl with the same score as `dest` is left alone."""
+    if made.endswith('.mxl') and os.path.exists(dest):
+        try:
+            if mxl_io.read_member(made) == mxl_io.read_member(dest):
+                return
+        except Exception:                       # the old file cannot be read: replace it
+            pass
+    part = f"{dest}.part"
+    shutil.copyfile(made, part)
+    os.replace(part, dest)
+
+
 def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs=(), list_only=False):
     """Transcribe the filed plays again, each against its song's benchmark as it is now, replacing the transcripts, dedupes and reports.
     songs: only these (default all). The plays are only read and the log is not touched. A transcript kept in out_dir/_best stays there.
-    A play in which nothing aligns any more loses its old transcript and dedupe. Returns the names of the songs that could not be done.
+    A play in which nothing aligns any more loses its old transcript and dedupe. A song is made in a scratch folder first and put in place
+    only when all of it is done, so one that fails keeps everything it had and the next song goes on. Returns the names of the songs that could not be done.
     list_only: print the songs and plays that would be redone, then stop; nothing is converted or written."""
     benches = {ledger.song_key(b): b for b in ledger.pick_benchmarks(ledger._listed(benchmarks_dir, ledger.BENCH_EXTS))}
     by_song = {}
@@ -277,22 +298,27 @@ def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs
             failed.append(song)
             continue
         src = [os.path.join(plays_dir, p) for p in plays]
-        try:
-            stats = process_paths(bench, src, out_dir, report_dir, report_path=report_file(report_dir, benches[song]),
-                                  stems=dict(zip(src, plays)), dedupe_dir=dedupe_dir)
-        except SystemExit as e:
-            print(f"  not regenerated: {e}")
-            failed.append(song)
-            continue
-        for st in stats:
-            stem = os.path.splitext(st['play'])[0]
-            new, best = os.path.join(out_dir, f"{stem}.mxl"), os.path.join(out_dir, '_best', f"{stem}.mxl")
-            if not st['output']:
-                for old in (new, best, os.path.join(dedupe_dir, f"{stem} dedup.mxl")):
-                    if os.path.exists(old):
-                        os.remove(old)
-            elif os.path.exists(best):
-                os.replace(new, best)
+        with tempfile.TemporaryDirectory() as tmp:
+            made, rep = os.path.join(tmp, 'made'), report_file(report_dir, benches[song])
+            os.makedirs(made)
+            try:
+                stats = process_paths(bench, src, made, tmp, report_path=os.path.join(tmp, os.path.basename(rep)), stems=dict(zip(src, plays)), dedupe_dir=made)
+            except (SystemExit, Exception) as e:
+                print(f"  not regenerated: {why(e)}; its old transcripts stay")
+                failed.append(song)
+                continue
+            for st in stats:
+                stem = os.path.splitext(st['play'])[0]
+                new, best, dedup = os.path.join(out_dir, f"{stem}.mxl"), os.path.join(out_dir, '_best', f"{stem}.mxl"), os.path.join(dedupe_dir, f"{stem} dedup.mxl")
+                if not st['output']:
+                    for old in (new, best, dedup):
+                        if os.path.exists(old):
+                            os.remove(old)
+                    continue
+                put_in_place(os.path.join(made, f"{stem}.mxl"), best if os.path.exists(best) else new)
+                if os.path.exists(os.path.join(made, f"{stem} dedup.mxl")):
+                    put_in_place(os.path.join(made, f"{stem} dedup.mxl"), dedup)
+            put_in_place(os.path.join(tmp, os.path.basename(rep)), rep)
     if failed:
         print(f"\nnot regenerated: {', '.join(failed)}")
     return failed
@@ -377,8 +403,8 @@ def main():
         print(f"\n[{n}/{len(sets)}] {bench}")
         try:
             process_set(folder, bench, mids, out_dir, report_dir)
-        except SystemExit as e:     # a refused benchmark (stacked notes, odd divisions) stops that song only
-            print(f"  not processed: {e}")
+        except (SystemExit, Exception) as e:     # a refused benchmark (stacked notes, odd divisions), or anything else, stops that song only
+            print(f"  not processed: {why(e)}")
 
 
 if __name__ == '__main__':

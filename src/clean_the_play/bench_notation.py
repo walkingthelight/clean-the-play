@@ -326,12 +326,12 @@ def _put_clef(measure, sign):
     at.insert(idx, c)
 
 
-def fit_staff(part):
+def fit_staff(part, move=True):
     """The notation rule for a staff: every note between C2 and C6, written in a plain treble or bass clef (never 8vb/8va), so no note
     needs more than two ledger lines. A staff that strays outside C2..C6 is moved by whole octaves (the fewest notes outside, then the
     smallest move); then each bar gets the treble or bass clef that needs the fewest ledger lines, with a cost for every change so the
     clef does not flip back and forth. Edits the part in place. Returns {'octaves': octaves moved, 'clef_changes': changes after the
-    first bar}. Run it after the benchmark matching, which compares pitches. A part on more than one staff is left alone."""
+    first bar}. move=False only picks the clefs. Run it after the benchmark matching, which compares pitches. A part on more than one staff is left alone."""
     if part.find('.//staves') is not None and part.findtext('.//staves') not in (None, '1'):
         return {'octaves': 0, 'clef_changes': 0}
     bars = part.findall('measure')
@@ -340,7 +340,7 @@ def fit_staff(part):
 
     def outside(s):
         return sum(1 for m in midis if not NOTE_MIN <= m + 12 * s <= NOTE_MAX)
-    octaves = min(range(-4, 5), key=lambda s: (outside(s), abs(s))) if midis else 0
+    octaves = min(range(-4, 5), key=lambda s: (outside(s), abs(s))) if midis and move else 0
     if octaves:
         for ns in pitched:
             for n in ns:

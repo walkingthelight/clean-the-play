@@ -180,7 +180,39 @@ class UnderTheLastNote(unittest.TestCase):
         self.assertEqual([(e['start'], e['pitches']) for e in inst[-1]['events']], [(0, [72]), (2, [52])])
 
 
+    def test_a_pause_does_not_shorten_what_is_under_the_last_note_either(self):
+        bench = tune(*WALK, [('C', 4)])
+        _, _, ms, flat, fim, _ = bench
+        at = lambda b: b * BEAT + (3 if b >= 24 else 0)                 # noqa: E731
+        cl = align_lib.make_clusters(sorted([(at(f['beat']), at(f['beat']) + .4, f['midi'], 70) for f in flat] + [(at(25), at(27), 52, 70)]))
+        A = T.analyse_take(cl, flat, 0, *align_lib.align(cl, flat, fim, 0), 0)
+        self.assertEqual([(e['start'], e['pitches'], e['dur']) for e in T.build_instances(A, flat, ms)[0][-1]['events']][-1], (1, [52], 2))
+
+    def test_the_bass_of_a_rolled_chord_that_happens_to_match_the_melody_stays(self):
+        out, _, _ = played(tune(*WALK, [('C', 4)]), (25, 67), (26, 64), (27, 60), (24.7, 43), (25.7, 40), (26.7, 36))
+        self.assertEqual({p for b, ps in out.items() if b >= 24 for p in ps}, {72, 67, 64, 60, 43, 40, 36})
+
+    def test_a_last_bar_longer_than_its_meter(self):
+        out, _, _ = played(tune(*WALK, [('C', 6)]), (27.8, 48))
+        self.assertIn([48], [out[b] for b in out if b >= 24])
+
+    def test_nothing_is_pushed_past_the_end_of_the_melody_to_find_it_a_place(self):
+        extra = [(b, p) for b, p in ((24.5, 49), (25, 56), (25.5, 51), (25.72, 58))]
+        out, _, _ = played(tune(*WALK, [('C', 2), (None, 2)]), *extra)
+        self.assertLess(max(out), 26)
+        self.assertEqual(sorted(p for b, ps in out.items() if b >= 24 for p in ps), [49, 51, 56, 58, 72])
+
+
 class TheFirstNote(unittest.TestCase):
+    def test_a_long_first_note_struck_again_with_each_chord_keeps_its_first_strike(self):
+        _, _, ms, flat, fim, _ = tune([('E', 4)], *WALK, [('C', 4)])
+        for late in (0, .3, .4):                                        # the bar is up to 0.8 beat longer than the others
+            at = lambda b: b * BEAT * (1 + late / 2) if b <= 4 else b * BEAT + late        # noqa: E731
+            notes = [(at(f['beat']), f['midi']) for f in flat] + [(at(k), 48 + k) for k in range(4)] + [(at(k), 76) for k in (1, 2, 3)]
+            cl = align_lib.make_clusters(sorted((t + 9, t + 9.3, p, 70) for t, p in notes))
+            A = T.analyse_take(cl, flat, 0, *align_lib.align(cl, flat, fim, 0), 0)
+            self.assertEqual([(e['start'], e['pitches']) for e in T.build_instances(A, flat, ms)[0][0]['events']], [(k, [48 + k, 76]) for k in range(4)], late)
+
     def take(self, extra, skip=0):
         _, _, ms, flat, fim, _ = tune(*WALK, *WALK)
         cl = align_lib.make_clusters(sorted((b * BEAT + 9, b * BEAT + 9.4, p, 70) for b, p in [(f['beat'], f['midi']) for f in flat[skip:]] + extra))
@@ -224,6 +256,10 @@ class FullTakesEndWithTheMelody(unittest.TestCase):
         flat = tune([(None, 1), ('C', 3)], [('D', 2), (None, 2)])[3]
         ev = [dict(on=on, dur=d, pitch=60) for on, d in ((0, 2), (4, 4), (20, 9), (24, 4), (30, 1))]
         self.assertEqual([(e['on'], e['dur']) for e in F.within_melody(ev, flat)], [(4, 4), (20, 4)])
+
+    def test_a_last_note_in_a_triplet_of_sixteenths_is_in_the_full_take(self):
+        flat = [dict(slot=0, beat=0, dur=1), dict(slot=109, beat=27 + 1 / 6, dur=1 / 6)]
+        self.assertEqual([e['on'] for e in F.within_melody([dict(on=109, dur=1, pitch=60), dict(on=110, dur=1, pitch=60)], flat)], [109])
 
 
 if __name__ == '__main__':

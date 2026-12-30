@@ -90,6 +90,19 @@ class Regenerate(unittest.TestCase):
                 mxl_io.read_root(p)
             self.assertEqual(len(list((d / 'plays').iterdir())), 3)
             self.assertEqual([p.name for p in (d / 'reports').iterdir()], ['greensleeves_benchmark_transcription_report.md'])
+            # a play that breaks halfway through a song: the whole song keeps what it had, and nothing else is left behind
+            keep = {p: p.read_bytes() for p in d.rglob('*') if p.is_file()}
+            real, calls = run.analyse_file, []
+
+            def breaks(*a):
+                calls.append(a)
+                if len(calls) == 2:
+                    raise IndexError('boom')
+                off, As, log = real(*a)
+                return off, As[:1], log
+            with mock.patch.object(run, 'analyse_file', side_effect=breaks):
+                self.assertEqual(run.regenerate(*args, songs=['greensleeves']), ['greensleeves'])
+            self.assertEqual({p: p.read_bytes() for p in d.rglob('*') if p.is_file()}, keep)
             with mock.patch.object(run, 'analyse_file', return_value=(0, [], [])):
                 run.regenerate(*args, songs=['greensleeves'])
             self.assertEqual(list((d / 'out').rglob('*.mxl')) + list((d / 'dedupe').iterdir()), [])     # nothing aligns: no stale files

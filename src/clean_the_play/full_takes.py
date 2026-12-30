@@ -375,7 +375,7 @@ def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_
 def within_melody(events, flat):
     """The events of one take that belong in a full take: it starts and ends with the benchmark's melody. A note struck before the first
     melody note or once the last one has ended is left out; one held past that end is cut there."""
-    first, end = flat[0]['slot'], round((flat[-1]['beat'] + flat[-1]['dur']) * 4)
+    first, end = flat[0]['slot'], max(round((flat[-1]['beat'] + flat[-1]['dur']) * 4), flat[-1]['slot'] + 1)
     return [dict(e, dur=min(e['dur'], end - e['on'])) for e in events if first <= e['on'] < end]
 
 

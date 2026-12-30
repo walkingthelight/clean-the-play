@@ -30,7 +30,7 @@ def make_report(bench_name, measures, results):
          "- The live MIDI is compared only against this benchmark. Takes are never compared with each other.",
          "- Notes at MIDI 96 and above are take markers: they are never notated, and three or more close together start a new take. So does any silence of more than 4 seconds.",
          "- The output is a stack: the benchmark once, then one single-treble-staff part per take (`Take N`), every part bar for bar under the benchmark, so bar N of each take is the benchmark's bar N. A bar a take did not play is a full-bar rest. The benchmark must be unrolled (no repeats, endings or jumps); one that is not is refused.",
-         "- A take that comes back to bars it already played (a restart with no marker) puts that stretch on a shared `Scrap` staff, labelled with the take it came from. A stretch of fewer than 6 bars is only logged, never notated.",
+         "- A take that comes back to bars it already played (a restart with no marker) puts that stretch on a shared `Scrap` staff, labelled with the take it came from. A stretch of fewer than 6 bars gets no staff of its own: it is logged, and its notes go on the `Unique` staff.",
          "- Each melody note is located in the live take as a chord whose top note matches it. That chord is placed at the melody note's exact beat; bass and inner notes struck within 0.25 s before it (or quietly after it) join the chord.",
          "- A take may start late, jump ahead or stop early; the bars it did not play stay empty.",
          "- What is played before a take picks up the melody or after it leaves it goes on the `Unique` staff at the bottom, at the tempo of the nearest stretch of melody; notes outside the score get unnumbered bars.",

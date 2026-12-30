@@ -5,7 +5,7 @@ These notes are never part of a take's own staff and never reach a combined scor
 own Unique staves. A note keeps the time it has at the tempo of the nearest stretch of melody, on the eighth grid. Notes before the
 score's first bar or after its last get extra bars there: unnumbered (MusicXML implicit="yes", numbers X1, X2...), so bar 1 stays bar 1.
 
-How many extra bars there are is kept in the file as the miscellaneous field FIELD ("<before> <after>"), which MuseScore keeps too.
+How many extra bars there are is kept in the file as the miscellaneous field FIELD ("<before> <after> <bars in all>"), which MuseScore keeps too.
 align_lib.parse_score calls strip(), so every reader sees the score as if the extra bars were not there; take_out() reads the notes.
 """
 import math
@@ -128,7 +128,7 @@ def finish(sc, before, after):
         misc = ET.SubElement(ident, 'miscellaneous')
     f = ET.SubElement(misc, 'miscellaneous-field')
     f.set('name', FIELD)
-    f.text = f"{before} {after}"
+    f.text = f"{before} {after} {len(sc.findall('part/measure')) // len(sc.findall('part'))}"
 
 
 def _barline(measure, style):
@@ -176,7 +176,7 @@ def add(sc, notes, measures, info):
             ET.SubElement(mi, 'midi-channel').text = '2'
             ET.SubElement(mi, 'midi-program').text = '1'
             part = dt.staff_part(pid, lanes[s * dt.VOICES_PER_STAFF:(s + 1) * dt.VOICES_PER_STAFF], long, starts, lens, make_spell(info))
-            bench_notation.fit_staff(part)
+            bench_notation.fit_staff(part, move=False)      # the octave that was played, as on the take staves
             sc.append(part)
         finish(sc, before, after)
     return kinds(notes, measures)
@@ -187,7 +187,7 @@ def extra_bars(root):
     """(bars before, bars after) the score proper."""
     for f in root.findall('identification/miscellaneous/miscellaneous-field'):
         if f.get('name') == FIELD:
-            before, after = f.text.split()
+            before, after = f.text.split()[:2]
             return int(before), int(after)
     return 0, 0
 
@@ -202,6 +202,12 @@ def strip(root):
     before, after = extra_bars(root)
     if not before + after:
         return
+    total = next(int(f.text.split()[2]) for f in root.findall('identification/miscellaneous/miscellaneous-field') if f.get('name') == FIELD)
+    for part in root.findall('part'):
+        bars = part.findall('measure')
+        extra = bars[:before] + (bars[len(bars) - after:] if after else [])
+        if len(bars) != total or any(m.get('implicit') != 'yes' for m in extra):
+            raise SystemExit(f"the extra bars before and after the score ({before} and {after}) are not where the file says; was a bar added or deleted by hand?")
     for part in root.findall('part'):
         bars = part.findall('measure')
         opening, moved = {}, []

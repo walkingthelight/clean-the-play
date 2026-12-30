@@ -5,7 +5,8 @@ Usage: python3 -m clean_the_play.dedupe_takes STACK.mxl|STACK.mscz [--out DIR] [
        python3 -m clean_the_play.dedupe_takes --all [--out DIR]    redo every transcript in _transcripts and _transcripts/_best into DIR (default _dedupe_takes)
 
 Input: a stacked file (see README, "Output layout"): the benchmark as the first part, then every other part (or every staff of a
-multi-staff part) is one take, bar for bar under the benchmark. A hand-corrected .mscz is fine (converted with MuseScore 4).
+multi-staff part) is one take, bar for bar under the benchmark. The Unique staff of a transcript (margins.py: what was played outside
+the melody) is not a take and does not vote: its notes are copied to the Unique staff here, with the extra bars they need. A hand-corrected .mscz is fine (converted with MuseScore 4).
 
 Output: three kinds of part, all bar for bar with the benchmark.
   * Common: every note that enough takes agree on, written once. A note is (onset, pitch). In a bar played by n takes (a take
@@ -51,8 +52,8 @@ VOICES_PER_STAFF = 4      # MuseScore's limit per staff
 
 # ----------------------------------------------------------------------------- reading the takes
 def staff_notes(part, measures):
-    """{staff number: [(on, dur, pitch, tie starts, tie stops)]} of one part, in sixteenths from the start of the piece."""
-    raw = {}                      # staff number -> [(on, dur, pitch, tie_start, tie_stop)]
+    """{staff number: [(on, dur, pitch, tie starts, tie stops, voice)]} of one part, in sixteenths from the start of the piece."""
+    raw = {}
     div = None
     for mi, m in enumerate(part.findall('measure')[:len(measures)]):
         start = measures[mi]['start']
@@ -79,7 +80,7 @@ def staff_notes(part, measures):
                 ties = {t.get('type') for t in el.findall('tie')}
                 st = int(el.findtext('staff') or 1)
                 raw.setdefault(st, []).append((grid16((start + on / div) * 4), grid16(d * 4 / div) or 1, midi,
-                                               'start' in ties, 'stop' in ties))
+                                               'start' in ties, 'stop' in ties, el.findtext('voice') or '1'))
     return raw
 
 
@@ -109,18 +110,19 @@ def read_takes(root, measures):
 
 
 def merge_ties(raw):
+    """Events from staff_notes' notes, tied ones joined. A tie stays in its voice, so two voices can hold the same pitch over a bar line."""
     events, open_ = [], {}
-    for on, d, pitch, ts, tp in sorted(raw):
-        ev = open_.get(pitch)
+    for on, d, pitch, ts, tp, voice in sorted(raw):
+        ev = open_.get((voice, pitch))
         if tp and ev is not None and ev['on'] + ev['dur'] == on:
             ev['dur'] += d
         else:
             ev = dict(on=on, dur=d, pitch=pitch)
             events.append(ev)
         if ts:
-            open_[pitch] = ev
+            open_[voice, pitch] = ev
         else:
-            open_.pop(pitch, None)
+            open_.pop((voice, pitch), None)
     return events
 
 
