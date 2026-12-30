@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Copy the chord symbols of a fuller MuseScore file into a copy of the benchmark.
 
-Usage: ctp-add-chords --fuller DIR [SONG ...] [--benchmarks DIR] [--out DIR] [--apply]
+Usage: ctp-add-chords --fuller DIR [SONG ...] [--pairs FILE] [--benchmarks DIR] [--out DIR] [--apply]
 Without --apply nothing is written: it only reports. --benchmarks: default paths.CLEAN_THE_PLAY_BENCHMARKS; --out: default
 "_benchmarks_with_chords" in the data folder. The benchmark and the fuller file are only read, and a file already in --out is left alone.
 
 Pairs are made by name (ledger.loose_key: case, punctuation and "_benchmark" do not count); subfolders of --fuller are searched. No file, or
-more than one, and the benchmark is listed and left. A file that cannot be read is listed too, also one that iCloud has not downloaded.
+more than one, and the benchmark is listed and left. --pairs FILE (JSON, {benchmark file: path under --fuller}) says instead which score goes with
+which benchmark; only those benchmarks are then done, and one wrong entry refuses the run. A file that cannot be read is listed too, also one that iCloud has not downloaded.
 MuseScore only ever opens copies in a scratch folder, never a file in either folder.
 
 Lining up. The melodies are compared bar by bar, at every starting bar and in every key; a fuller file with repeats is written out in playing
@@ -16,6 +17,9 @@ order first (or, for a benchmark that has repeats itself, both must have the sam
   * key signatures as far apart as the notes are.
 Extra bars before and after the benchmark are allowed, extra bars in the middle are not.
 
+A benchmark that has chords already never gets a second one at the same place: what is the same, what differs and what only the benchmark has
+are listed, and its own stay. When it has at least as many as the fuller file, nothing is added.
+
 Placing. A chord goes only into a bar that is the same in both files. Every other chord is listed with its bar and the reason. Roots and basses
 move by the distance between the two key signatures, so a flat stays a flat; the rest of the symbol is copied as it is.
 
@@ -24,6 +28,7 @@ The copy is opened in MuseScore again before it is kept: the melody has to be th
 Reading the chords (read_chords), lining up (match) and placing (place, put) are separate: another source only has to give a list of Chord.
 """
 import copy
+import json
 import os
 import re
 import shutil
@@ -454,7 +459,28 @@ def write_copy(src, dst, root, sounds_from=None):
             b.writestr(i.filename, data)
 
 
-def pair_up(bench_dir, full_dir, songs=()):
+def read_pairs(path, bench_dir, full_dir):
+    """[(benchmark, fuller file)] from a JSON {benchmark file: path under full_dir}. Anything wrong in it refuses the run."""
+    try:
+        given = json.loads(Path(path).read_text(encoding='utf-8'))
+        given = list(given.items())
+    except (OSError, ValueError, AttributeError) as e:
+        sys.exit(f"--pairs {path}: not a readable JSON {{benchmark: score}}: {e}")
+    wrong = []
+    for b, f in given:
+        if Path(b).name != b or not b.lower().endswith(tuple(ledger.BENCH_EXTS)) or not (bench_dir / b).is_file():
+            wrong.append(f"no benchmark {b}")
+        away = (full_dir / f).parent / f".{Path(f).name}.icloud"
+        if not str(f).lower().endswith('.mscz') or full_dir.resolve() not in (full_dir / f).resolve().parents:
+            wrong.append(f"{f} is not a .mscz under --fuller")
+        elif not (full_dir / f).is_file() and not away.is_file():
+            wrong.append(f"no file {f}")
+    if wrong:
+        sys.exit(f"--pairs {path}: " + '; '.join(wrong))
+    return [(bench_dir / b, full_dir / f) for b, f in given]
+
+
+def pair_up(bench_dir, full_dir, songs=(), given=None):
     """([(benchmark, fuller file)], [(benchmark, why not)], [fuller files iCloud has not downloaded])."""
     fuller = defaultdict(list)
     for f in sorted(full_dir.rglob('*.mscz')):
@@ -464,6 +490,15 @@ def pair_up(bench_dir, full_dir, songs=()):
     for f in away:
         fuller[ledger.loose_key(f.name[1:-len('.icloud')])].append(f)
     pairs, alone = [], []
+    if given is not None:
+        for b, f in given:
+            if songs and ledger.loose_key(b.name) not in songs:
+                continue
+            if f.is_file():
+                pairs.append((b, f))
+            else:
+                alone.append((b, f"{f.name} is in iCloud and not on this Mac; download it first"))
+        return pairs, alone, [f.relative_to(full_dir) for f in away]
     for b in ledger.pick_benchmarks(ledger._listed(str(bench_dir), ledger.BENCH_EXTS)):
         key = ledger.loose_key(b)
         if songs and key not in songs:
@@ -478,9 +513,9 @@ def pair_up(bench_dir, full_dir, songs=()):
     return pairs, alone, [f.relative_to(full_dir) for f in away]
 
 
-def run(bench_dir, full_dir, out_dir, songs=(), apply=False):
+def run(bench_dir, full_dir, out_dir, songs=(), apply=False, given=None):
     """Do the pairs. Returns ({benchmark: [text of the result, lines]} for those that worked, [(benchmark, why)] for the others, [files not on this Mac])."""
-    pairs, problems, away = pair_up(bench_dir, full_dir, songs)
+    pairs, problems, away = pair_up(bench_dir, full_dir, songs, given)
     good, ready = {}, []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -509,15 +544,15 @@ def run(bench_dir, full_dir, out_dir, songs=(), apply=False):
             bench, full = (read_tune(mxl_io.read_root(q.with_suffix('.mxl'))) for q in (x, y))
             root, source = read_mscx(x), read_mscx(y)
             chords, bad = read_chords(source)
-            if any(read_chords(root)):
-                problems.append((b, 'it already has chords'))
-                continue
+            have, odd = read_chords(root)
+            had = len(have) + len(odd)
             if not chords and not bad:
                 problems.append((b, f"{f.name} has no chords"))
                 continue
             m = match(bench, full)
             if not m.clear:
-                problems.append((b, f"no clear match with {f.name} ({m.percent}% of the melody bars are the same): " + '; '.join(m.reasons)))
+                problems.append((b, f"no clear match with {f.name} ({m.percent}% of the melody bars are the same): " + '; '.join(m.reasons)
+                                 + (f"; it already has {had} chord(s), {f.name} has {len(chords) + len(bad)}" if had else '')))
                 continue
             if any(len(bars_of(staves(r)[0])) != len(t.numbers) for r, t in ((root, bench), (source, full))) or \
                     {(c.bar, c.pos) for c in chords + [c for c, _ in bad]} != set().union(*full.chords_at):
@@ -528,24 +563,31 @@ def run(bench_dir, full_dir, out_dir, songs=(), apply=False):
             if not placed:
                 problems.append((b, f"none of the chords of {f.name} could be placed: " + '; '.join(left)))
                 continue
+            new_ones, compared = compare(placed, have, [c for c, _ in odd], bench)
+            if had and had >= len(chords) + len(bad):
+                new_ones = []
+            if not new_ones:
+                problems.append((b, f"already done: nothing to add to its {had} chord(s) from {f.name}" + ''.join(f"\n      {x}" for x in compared + left)))
+                continue
             target = out_dir / f"{b.stem}.mscz"
-            text = [f"{len(placed)} chord(s) from {f.name}, {m.percent}% of the melody bars the same"
-                    + (f", moved {m.shift:+d} semitone(s)" if m.shift else '') + (f", from its bar {full.numbers[m.order[m.start]]}" if m.start else '')] + left
+            text = [f"{len(new_ones)} chord(s) from {f.name}, {m.percent}% of the melody bars the same"
+                    + (f", moved {m.shift:+d} semitone(s)" if m.shift else '') + (f", from its bar {full.numbers[m.order[m.start]]}" if m.start else ''), left, compared]
             if target.exists():
                 problems.append((b, f"{target.name} is already there; left as it is"))
                 continue
-            for c in placed:
+            for c in new_ones:
                 put(root, c)
+            after = (sorted(have + new_ones, key=lambda c: (c.bar, c.pos)), sorted((c.bar, c.pos) for c, _ in odd))
             new = tmp / 'new' / str(len(ready)) / target.name
             new.parent.mkdir(parents=True)
             write_copy(x, new, root, b if b.suffix.lower() == '.mscz' else None)
-            ready.append((b, new, target, placed, bench, text))
+            ready.append((b, new, target, after, bench, text))
         # open every copy in MuseScore again
         back = M.resave([(new, tmp / f"back{i}.mscz") for i, (_, new, *_) in enumerate(ready)], tmp)
         read = M.msczs_to_mxl([(x, x.with_suffix('.mxl')) for x in sorted(back)], tmp)
-        for i, (b, new, target, placed, bench, text) in enumerate(ready):
+        for i, (b, new, target, after, bench, text) in enumerate(ready):
             x = tmp / f"back{i}.mscz"
-            if x.with_suffix('.mxl') not in read or read_chords(read_mscx(x)) != (placed, []) or read_tune(mxl_io.read_root(x.with_suffix('.mxl'))) != bench:
+            if x.with_suffix('.mxl') not in read or chords_of(x) != after or read_tune(mxl_io.read_root(x.with_suffix('.mxl'))) != bench:
                 problems.append((b, 'the copy did not come back from MuseScore as it was written; not kept'))
                 continue
             if apply:
@@ -560,9 +602,35 @@ def run(bench_dir, full_dir, out_dir, songs=(), apply=False):
     return good, problems, away
 
 
+def chords_of(path):
+    """What a written copy holds, to compare with what was meant: (its chords, the places of those that cannot be read)."""
+    have, odd = read_chords(read_mscx(path))
+    return have, sorted((c.bar, c.pos) for c, _ in odd)
+
+
+def compare(placed, have, odd, bench):
+    """(the chords to add, [what there is to say about the chords the benchmark has already]). Nothing is added where it has one."""
+    at = {(c.bar, c.pos): c for c in have}
+    taken = set(at) | {(c.bar, c.pos) for c in odd}
+    there = lambda c: f"beat {float(c.pos + 1):g} of bar {bench.numbers[c.bar]}"        # noqa: E731
+    new = [c for c in placed if (c.bar, c.pos) not in taken]
+    if not taken:
+        return new, []
+    same, lines = 0, []
+    for c in placed:
+        old = at.get((c.bar, c.pos))
+        if old is not None and old.infos == c.infos:
+            same += 1
+        elif (c.bar, c.pos) in taken:
+            lines.append(f"differs at {there(c)}: the benchmark has {name_of(old) if old else 'a symbol'}, the score {name_of(c)}; the benchmark's is kept")
+    spots = {(c.bar, c.pos) for c in placed}
+    lines += [f"only the benchmark has {name_of(c)} at {there(c)}" for c in have if (c.bar, c.pos) not in spots]
+    return new, [f"{same} chord(s) the same in both"] + lines
+
+
 def main(args=None):
     args = list(sys.argv[1:] if args is None else args)
-    opt = {'--fuller': None, '--benchmarks': str(paths.CLEAN_THE_PLAY_BENCHMARKS), '--out': str(paths.CLEAN_THE_PLAY / '_benchmarks_with_chords')}
+    opt = {'--fuller': None, '--pairs': None, '--benchmarks': str(paths.CLEAN_THE_PLAY_BENCHMARKS), '--out': str(paths.CLEAN_THE_PLAY / '_benchmarks_with_chords')}
     for o in opt:
         if o in args:
             k = args.index(o)
@@ -578,10 +646,13 @@ def main(args=None):
             sys.exit(f"no such folder: {d}")
         if d.resolve() in (out_dir.resolve(), *out_dir.resolve().parents):
             sys.exit(f"--out has to be a folder of its own, not {d} or a folder in it")
-    good, problems, away = run(bench_dir, full_dir, out_dir, {ledger.loose_key(s) for s in songs}, apply)
+    given = read_pairs(Path(opt['--pairs']).expanduser(), bench_dir, full_dir) if opt['--pairs'] else None
+    good, problems, away = run(bench_dir, full_dir, out_dir, {ledger.loose_key(s) for s in songs}, apply, given)
     print(f"{len(good)} benchmark(s) " + (f"written with chords to {out_dir}" if apply else 'can have chords; nothing is written without --apply'))
-    for b, (first, *left) in sorted(good.items()):
+    for b, (first, left, compared) in sorted(good.items()):
         print(f"- {b.stem}: {first}")
+        for x in compared:
+            print(f"    {x}")
         if left:
             print(f"    {len(left)} chord(s) not placed:")
         for x in left:

@@ -1,6 +1,7 @@
 """add_chords: chords from a fuller file into a copy of the benchmark. Invented tunes only."""
 import hashlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -309,8 +310,41 @@ class WholeRun(unittest.TestCase):
     def test_a_benchmark_that_has_chords_is_left(self):
         self.files('bench', {'x_benchmark.mscz': score(TUNE, chords=self.CHORDS)})
         self.files('full', {'x.mscz': score(TUNE, chords=self.CHORDS)})
-        self.assertIn('already has chords', self.run_it('--apply'))
+        self.assertRegex(self.run_it('--apply'), r'already done: nothing to add to its 6 chord')
         self.assertEqual(self.made(), [])
+
+    def test_a_benchmark_with_some_chords_gets_only_the_others(self):
+        mine = {0: [(0, 'C', 0, 'major', '', None), (2, 'F', 0, 'major', '', None)], 2: [(0, 'G', 0, 'major', '', None)]}
+        self.files('bench', {'x_benchmark.mscz': score(TUNE, chords=mine)})
+        self.files('full', {'x.mscz': score(TUNE, chords=self.CHORDS)})
+        text = self.run_it('--apply')
+        self.assertRegex(text, r'x_benchmark: 4 chord\(s\) from x.mscz')
+        self.assertIn('1 chord(s) the same in both', text)
+        self.assertRegex(text, r'differs at beat 3 of bar 1: the benchmark has F, the score Am7\(b5\)')
+        self.assertIn('only the benchmark has G at beat 1 of bar 3', text)
+        got = self.chords_in('x_benchmark.mscz')
+        self.assertEqual([(b, p) for b, p, _ in got], [(0, 0), (0, 2), (1, Fr(3, 2)), (2, 0), (4, 0), (11, 0), (11, 3)])
+        self.assertEqual(got[1][2], [(13, None, None)])                                   # its own F stays
+
+    def test_as_many_chords_elsewhere_and_nothing_is_added(self):
+        mine = {k: [(1, 'C', 0, 'major', '', None)] for k in range(6)}
+        self.files('bench', {'x_benchmark.mscz': score(TUNE, chords=mine)})
+        self.files('full', {'x.mscz': score(TUNE, chords=self.CHORDS)})
+        self.assertIn('already done', self.run_it('--apply'))
+        self.assertEqual(self.made(), [])
+
+    def test_a_pairs_file_says_which_score_goes_with_which_benchmark(self):
+        self.files('bench', {'x_benchmark.mscz': score(TUNE), 'y_benchmark.mscz': score(TUNE)})
+        self.files('full', {'more/Another name v2.mscz': score(TUNE, chords=self.CHORDS), 'x.mscz': score(TUNE)})
+        pairs = self.d / 'pairs.json'
+        pairs.write_text(json.dumps({'x_benchmark.mscz': 'more/Another name v2.mscz'}))
+        text = self.run_it('--pairs', str(pairs), '--apply')
+        self.assertEqual(self.made(), ['x_benchmark.mscz'])
+        self.assertNotIn('y_benchmark', text)
+        for bad in ({'x_benchmark.mscz': 'gone.mscz'}, {'z_benchmark.mscz': 'x.mscz'}, {'x_benchmark.mscz': '../bench/x_benchmark.mscz'}, ['x']):
+            pairs.write_text(json.dumps(bad))
+            with self.assertRaises(SystemExit, msg=bad):
+                self.run_it('--pairs', str(pairs))
 
     def test_a_fuller_file_with_no_chords(self):
         self.files('bench', {'x_benchmark.mscz': score(TUNE)})
