@@ -94,6 +94,28 @@ def analyse_take(cl, flat, off, cost, path, take):
         if best != j:
             path[best], path[j] = [path[j][0], 0], [path[j][0], 1]
             log.append(f"{cl[best]['t0']:.2f}s: taken as the melody's last note, not the same note in another octave at {cl[j]['t0']:.2f}s")
+    # A take that opens with something else: the aligner always takes the first strike as a melody note, so the note a stretch of melody
+    # starts on is looked for again: the strike with its name nearest to where the notes after it put it. With none, a wrong note that
+    # is more than TIMING_TOL_BEATS from there is not the melody either, and the stretch starts on the next note.
+    anchors = [j for j in range(N) if path[j][1] == 0]
+    follows = lambda a, b: 0 < path[b][0] - path[a][0] <= 3        # noqa: E731
+    for i, j in enumerate(anchors[:-1]):
+        after = anchors[i + 1:i + 1 + TAIL_ANCHORS]
+        steps = [(cl[b]['top_on'] - cl[a]['top_on']) / (flat[path[b][0]]['beat'] - flat[path[a][0]]['beat'])
+                 for a, b in zip(after, after[1:]) if follows(a, b)]
+        if (i and follows(anchors[i - 1], j)) or not follows(j, after[0]) or not steps:
+            continue
+        k, spb = path[j][0], statistics.median(steps)
+        due = cl[after[0]]['top_on'] - (flat[path[after[0]][0]]['beat'] - flat[k]['beat']) * spb
+        same = [q for q in range(j, after[0]) if (cl[q]['top'] - off - flat[k]['midi']) % 12 == 0 and cl[q]['vmax'] > QUIET_VEL]
+        best = min(same, key=lambda q: (abs(cl[q]['top_on'] - due), q), default=None)
+        if best == j or (best is None and abs(cl[j]['top_on'] - due) <= TIMING_TOL_BEATS * spb):
+            continue
+        path[j] = [k, 1]
+        if best is not None:
+            path[best] = [k, 0]
+        log.append(f"{cl[j]['t0']:.2f}s: not the melody's {nn(flat[k]['midi'])[:-1]}, which "
+                   + (f"is at {cl[best]['t0']:.2f}s" if best is not None else "was not played"))
     path = [tuple(x) for x in path]
 
     anchor_js = [j for j in range(N) if path[j][1] == 0]

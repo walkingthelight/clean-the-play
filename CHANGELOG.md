@@ -8,6 +8,7 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 - `--list` was also ignored by `--batch` and single-folder runs, which now only list and write nothing.
 - Combined scores lost a repeated note when a take struck one pitch twice a sixteenth apart: both strikes went into one merged note. A merged note now takes one strike of a pitch from each take, and the second strike is a note of its own (`dedupe_takes.onset_clusters`). One note that the takes start a sixteenth apart is still one note. Dedupes match exact onsets and do not change.
 - What is played while the melody's last note is held was dropped. It is now transcribed in place, up to that note's written end, in the transcripts, dedupes and combined scores. Notes there that happen to repeat a few notes of the melody no longer count as a false start.
+- A take that opened with other notes had the first of them taken as the melody's first note, and the real one became an extra. The strike with the right name nearest the tempo of the notes after it is now the first note; a wrong note more than a beat from there is not the melody (`transcribe.analyse_take`).
 - When the root is struck under a last note of the same name, the strike nearest the tempo is the melody note, not the latest one.
 ### Changed
 - Combined scores start and end with the melody: a note held past the last melody note's end is cut there, and one struck outside the melody is left out (`full_takes.within_melody`).

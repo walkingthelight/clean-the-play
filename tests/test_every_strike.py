@@ -180,6 +180,28 @@ class UnderTheLastNote(unittest.TestCase):
         self.assertEqual([(e['start'], e['pitches']) for e in inst[-1]['events']], [(0, [72]), (2, [52])])
 
 
+class TheFirstNote(unittest.TestCase):
+    def take(self, extra, skip=0):
+        _, _, ms, flat, fim, _ = tune(*WALK, *WALK)
+        cl = align_lib.make_clusters(sorted((b * BEAT + 9, b * BEAT + 9.4, p, 70) for b, p in [(f['beat'], f['midi']) for f in flat[skip:]] + extra))
+        cost, path = align_lib.align(cl, flat, fim, 0)
+        A = T.analyse_take(cl, flat, 0, cost, path, 0)
+        return A, T.build_instances(A, flat, ms)[0]
+
+    def test_notes_played_before_the_melody_are_not_taken_for_its_first_note(self):
+        for extra in ([(-6, 50), (-1, 54)], [(-3, 49)], [(-4, 60), (-2, 55)]):             # the last starts on the melody's own note name
+            _, inst = self.take(extra)
+            self.assertEqual([(e['start'], e['pitches']) for e in inst[0]['events']], [(0, [72]), (1, [74]), (2, [76]), (3, [77])], extra)
+
+    def test_a_wrong_first_note_in_time_is_still_the_first_note(self):
+        A, inst = self.take([(0, 73)], skip=1)
+        self.assertEqual(inst[0]['events'][0]['pitches'], [73])
+
+    def test_a_first_note_that_was_not_played_is_left_missing(self):
+        A, inst = self.take([(-5, 49)], skip=1)
+        self.assertEqual([(e['start'], e['pitches']) for e in inst[0]['events']], [(1, [74]), (2, [76]), (3, [77])])
+
+
 class FullTakesEndWithTheMelody(unittest.TestCase):
     def gather(self, bench_bars, *extra):
         _, sc, _ = played(tune(*bench_bars), *extra)
