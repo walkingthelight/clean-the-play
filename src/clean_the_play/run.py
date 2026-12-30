@@ -59,7 +59,7 @@ from .extend_notes import process_score as extend_chords
 from . import dedupe_takes
 from .report import make_report, quality
 from . import ledger
-from . import mxl_io
+from . import margins, mxl_io
 
 
 def discover(folder):
@@ -142,6 +142,8 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
             continue
         sc = build_stack_score(measures, staves, f"{title} - {stem} (live transcription)", info)
         n_ext = len(extend_chords(sc)[0]) if extend else 0
+        outside = margins.add(sc, margins.collect(As, staves, flat, measures), measures, info)      # last: the staves above are finished
+        results[-1]['outside'] = outside
         out_stem = stem if stems else f"{stem}_transcribed"    # a run that renames its plays names its outputs the same way
         mxl_io.write_mxl(sc, os.path.join(out_dir, f"{out_stem}.mxl"), out_stem)
         dd = ""
@@ -153,7 +155,8 @@ def process_paths(bench_path, play_paths, out_dir, report_dir=None, report_path=
         except (SystemExit, Exception) as e:      # the transcription is already written; a failed dedupe never undoes it
             print(f"  dedup not written: {e}")
         n_ok = sum(1 for x in insts if x['ok'])
-        print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(staves)} staff/staves, {n_ext} chords lengthened")
+        print(f"{stem}: {len(insts)} bars out, {n_ok} notated, {len(insts) - n_ok} skipped, {len(staves)} staff/staves, {n_ext} chords lengthened, "
+              f"{sum(outside.values())} notes from outside the melody on the Unique staff")
         stats.append(dict(play=mf, bars=len(insts), skipped=len(insts) - n_ok, output=f"{out_stem}.mxl"))
     rep = report_path or os.path.join(report_dir, f"{bstem}_transcription_report.md")
     with open(rep, 'w') as f:

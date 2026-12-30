@@ -78,6 +78,7 @@ ctp-full-mp3
   extra notes can't be placed. The report says why.
 - A take that comes back to bars it already played goes on a shared `Scrap` staff; a stretch shorter than six bars is only logged.
 - What is played under the melody's last held note is kept until that note ends.
+- What is played before a take picks up the melody or after it leaves it goes on a `Unique` staff at the bottom, with unnumbered bars before bar 1 or after the last bar when it needs them. The combined scores leave it out.
 - Takes are only ever compared with the benchmark, not each other, until you build the deduplicated and combined scores.
 
 ## The scripts

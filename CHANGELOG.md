@@ -11,6 +11,7 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 - A take that opened with other notes had the first of them taken as the melody's first note, and the real one became an extra. The strike with the right name nearest the tempo of the notes after it is now the first note; a wrong note more than a beat from there is not the melody (`transcribe.analyse_take`).
 - When the root is struck under a last note of the same name, the strike nearest the tempo is the melody note, not the latest one.
 ### Changed
+- What is played before a take picks up the melody, and after it leaves it, was only dropped. The transcripts now have it on a *Unique* staff at the bottom, shared by all the takes and there only when needed, and the dedupes have it on their Unique staves (`margins.py`). Notes before the first bar or after the last get unnumbered bars, so bar 1 stays bar 1; the double bars show where the score starts and ends. The report counts the notes inside the score, before it and after it. Combined scores, the tally and the MP3s leave them out as before.
 - Combined scores start and end with the melody: a note held past the last melody note's end is cut there, and one struck outside the melody is left out (`full_takes.within_melody`).
 
 ## 2026-12-22 (docs)

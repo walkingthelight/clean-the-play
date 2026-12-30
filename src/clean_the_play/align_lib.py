@@ -6,6 +6,7 @@ Stages: parse_score -> make_clusters -> align (DP over pitch sequence with resta
 import xml.etree.ElementTree as ET
 from collections import Counter
 
+from . import margins
 from .music_core import STEP, tidy
 
 
@@ -100,6 +101,7 @@ def parse_score(xml):
     Chord symbols (<harmony>) are ignored. Stacked notes (<chord/>) are refused: the benchmark is one line.
     """
     root = xml if isinstance(xml, ET.Element) else ET.parse(xml).getroot()
+    margins.strip(root)                         # a transcript's unnumbered bars before and after the score are not part of it
     refuse_if_rolled(root)
     top_staff_only(root)
     part = root.find('part')

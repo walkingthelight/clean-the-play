@@ -43,48 +43,62 @@ import sys
 from bisect import bisect_left, bisect_right
 import xml.etree.ElementTree as ET
 
-from . import bench_notation, mxl_io
+from . import bench_notation, margins, mxl_io
 from .align_lib import parse_score
 from .music_core import attributes_el, divisions_for, grid16, legal_split, make_spell, midi_of, note_el, rest_el, tidy, words_dir
 
 VOICES_PER_STAFF = 4      # MuseScore's limit per staff
 
 # ----------------------------------------------------------------------------- reading the takes
+def staff_notes(part, measures):
+    """{staff number: [(on, dur, pitch, tie starts, tie stops)]} of one part, in sixteenths from the start of the piece."""
+    raw = {}                      # staff number -> [(on, dur, pitch, tie_start, tie_stop)]
+    div = None
+    for mi, m in enumerate(part.findall('measure')[:len(measures)]):
+        start = measures[mi]['start']
+        cur = 0
+        last_on = 0
+        for el in m:
+            if el.tag == 'attributes' and el.findtext('divisions'):
+                div = int(el.findtext('divisions'))
+            elif el.tag == 'backup':
+                cur -= int(el.findtext('duration'))
+            elif el.tag == 'forward':
+                cur += int(el.findtext('duration'))
+            elif el.tag == 'note':
+                d = int(el.findtext('duration') or 0)
+                chord = el.find('chord') is not None
+                on = last_on if chord else cur
+                if not chord:
+                    last_on = cur
+                    cur += d
+                if el.find('rest') is not None or el.find('pitch') is None:
+                    continue
+                p = el.find('pitch')
+                midi = midi_of(p)
+                ties = {t.get('type') for t in el.findall('tie')}
+                st = int(el.findtext('staff') or 1)
+                raw.setdefault(st, []).append((grid16((start + on / div) * 4), grid16(d * 4 / div) or 1, midi,
+                                               'start' in ties, 'stop' in ties))
+    return raw
+
+
+def part_events(part, measures):
+    """[dict(on, dur, pitch)] of all of a part's staves, ties merged."""
+    return [e for raw in staff_notes(part, measures).values() for e in merge_ties(raw)]
+
+
 def read_takes(root, measures):
     """[(label, name, [event])] for every take: each part after the first, split by <staff> when a part has several.
     event = dict(on, dur, pitch) in sixteenths from the start of the piece, ties merged."""
     takes = []
+    margin = margins.unique_parts(root)         # notes from outside the takes' stretches of melody: no take
     names = {sp.get('id'): (sp.findtext('part-name') or sp.get('id')) for sp in root.findall('part-list/score-part')}
     k = 0
     for part in root.findall('part')[1:]:
-        raw = {}                      # staff number -> [(on, dur, pitch, tie_start, tie_stop)]
-        div = None
-        for mi, m in enumerate(part.findall('measure')[:len(measures)]):
-            start = measures[mi]['start']
-            cur = 0
-            last_on = 0
-            for el in m:
-                if el.tag == 'attributes' and el.findtext('divisions'):
-                    div = int(el.findtext('divisions'))
-                elif el.tag == 'backup':
-                    cur -= int(el.findtext('duration'))
-                elif el.tag == 'forward':
-                    cur += int(el.findtext('duration'))
-                elif el.tag == 'note':
-                    d = int(el.findtext('duration') or 0)
-                    chord = el.find('chord') is not None
-                    on = last_on if chord else cur
-                    if not chord:
-                        last_on = cur
-                        cur += d
-                    if el.find('rest') is not None or el.find('pitch') is None:
-                        continue
-                    p = el.find('pitch')
-                    midi = midi_of(p)
-                    ties = {t.get('type') for t in el.findall('tie')}
-                    st = int(el.findtext('staff') or 1)
-                    raw.setdefault(st, []).append((grid16((start + on / div) * 4), grid16(d * 4 / div) or 1, midi,
-                                                   'start' in ties, 'stop' in ties))
+        if part in margin:
+            continue
+        raw = staff_notes(part, measures)
         for st in sorted(raw):
             k += 1
             nm = names.get(part.get('id'), f"take {k}") + (f" staff {st}" if len(raw) > 1 else '')
@@ -360,12 +374,22 @@ def staff_part(pid, chord_voices, measures, bar_starts, bar_lens, spell, div=4):
     return part
 
 
-def build(root, bench_part, measures, flat, info, takes, title, bench_match=True, clef_fit=True):
+def build(root, bench_part, measures, flat, info, takes, title, bench_match=True, clef_fit=True, margin=()):
+    """The deduplicated score and its stats. margin: notes from the stacked file's own Unique staff (margins.take_out); they are not voted
+    on and go on the Unique staves here, with the extra bars they need."""
+    before = after = 0
+    if margin:
+        bench_part = copy.deepcopy(bench_part)
+        measures, before, after = margins.extend(measures, margin)
+        margins.pad(bench_part, measures, before, after)
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {f['slot']: f['midi'] % 12 for f in flat}
     bench_notes = sorted((f['slot'], f['midi']) for f in flat)
     common, unique, stats = vote(takes, bar_starts, bar_lens, bench_attacks, bench_notes)
+    voted = len(unique)
+    have = {(u['on'], u['dur'], u['pitch']) for u in unique}
+    unique = unique + [n for n in margins.chords(margins.clipped(margin, measures)) if (n['on'], n['dur'], n['pitch']) not in have]
     lanes = unique_lanes(unique)
     n_staves = max(1, math.ceil(len(lanes) / VOICES_PER_STAFF))
     spell = make_spell(info)
@@ -410,8 +434,9 @@ def build(root, bench_part, measures, flat, info, takes, title, bench_match=True
         if clef_fit:
             bench_notation.fit_staff(up)
         sc.append(up)
-    stats.update(takes=len(takes), common_chords=len(common), unique_notes=len(unique), unique_staves=n_staves,
+    stats.update(takes=len(takes), common_chords=len(common), unique_notes=voted, margin_notes=len(margin), unique_staves=n_staves,
                  voices=len(lanes), bench_held=held['held'], bench_hold_stopped=held['hold_stopped'], bench_resplit=held['resplit'])
+    margins.finish(sc, before, after)
     return sc, stats
 
 
@@ -439,12 +464,13 @@ def dedupe_mxl(readable, out_dir=None, name=None, default_dir=None, bench_match=
 def dedupe_score(score_root, out_dir, stem, bench_match=True, clef_fit=True):
     """Write "<stem> dedup.mxl" in out_dir from a stacked score that is already parsed (the root element), so a caller that has just
     built the score does not have to write it out and read it back. Returns (output path, stats)."""
+    margin = margins.take_out(score_root)
     root, part, measures, flat, fim, info = parse_score(score_root)
     takes = read_takes(root, measures)
     if len(takes) < 1:
         raise SystemExit("no takes found: the file needs the benchmark as the first part and at least one take after it")
     title = root.findtext('work/work-title') or stem
-    sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)", bench_match, clef_fit)
+    sc, stats = build(root, part, measures, flat, info, takes, f"{title} (deduplicated)", bench_match, clef_fit, margin)
     out = os.path.join(out_dir, f"{stem} dedup.mxl")
     stats['unchanged'] = not write_mxl(sc, out)
     return out, stats

@@ -126,7 +126,7 @@ def analyse_take(cl, flat, off, cost, path, take):
     chord = {j: {n[2]: n[3] for n in cl[j]['notes']} for j in anchor_js}
 
     # ---- classify extras
-    free_extras = []
+    free_extras, merged = [], {}                # merged: extra -> the melody chord it joined
     for j in extra_js:
         c = cl[j]
         prev_a = max([a for a in anchor_js if a < j], default=None)
@@ -134,6 +134,7 @@ def analyse_take(cl, flat, off, cost, path, take):
         if next_a is not None and cl[next_a]['t0'] - c['t0'] <= LEAD_WINDOW and c['top'] < cl[next_a]['top']:
             for n in c['notes']:
                 chord[next_a].setdefault(n[2], n[3])
+            merged[j] = next_a
             log.append(f"{c['t0']:.2f}s: {', '.join(nn(n[2]) for n in c['notes'])} struck just before the melody note; merged into that chord")
             continue
         if c['vmax'] <= QUIET_VEL:
@@ -142,6 +143,7 @@ def analyse_take(cl, flat, off, cost, path, take):
         if prev_a is not None and c['t0'] - cl[prev_a]['t0'] <= AFTER_WINDOW and c['top'] < cl[prev_a]['top']:
             for n in c['notes']:
                 chord[prev_a].setdefault(n[2], n[3])
+            merged[j] = prev_a
             log.append(f"{c['t0']:.2f}s: {', '.join(nn(n[2]) for n in c['notes'])} struck just after the melody note; merged into that chord")
             continue
         free_extras.append(j)
@@ -176,7 +178,7 @@ def analyse_take(cl, flat, off, cost, path, take):
     spb0 = statistics.median(ds) if ds else 1.0
 
     return dict(take=take, cl=cl, off=off, cost=cost, path=path, chord=chord, kof=kof, runs=runs,
-                free_extras=free_extras, log=log, spb0=spb0, ncl=N)
+                free_extras=free_extras, merged=merged, under_last={}, log=log, spb0=spb0, ncl=N)
 
 
 def resolve_slots(extras, events, mlen):
@@ -235,7 +237,7 @@ def long_enough(run, kof, flat):
 def build_instances(A, flat, measures):
     """The bars of every run of a take, in the order played, and a log of the false starts. A run that reaches the melody's last note
     also keeps what is played while that note is held (it starts before the note's written end); bars after the one the note is struck
-    in are marked tail=True. Anything before a run's first matched note, or later than that, is not notated."""
+    in are marked tail=True. Anything before a run's first matched note, or later than that, is left to margins.collect."""
     cl, chord, kof, runs = A['cl'], A['chord'], A['kof'], A['runs']
     off = A['off']
     out = []          # output measure instances in performance order
@@ -332,6 +334,8 @@ def build_instances(A, flat, measures):
                     mj, st = mj + 1, 0.0
                 else:
                     st = measures[mj]['len'] - GRID
+            if tail:
+                A['under_last'].setdefault(ri, set()).add(j)
             placed.setdefault(mj, []).append(dict(
                 pre=pre is not None, start=st, true=tb - measures[mj]['start'], pitches=sorted(n[2] for n in cl[j]['notes'])[:MAX_NOTES],
                 top_on=cl[j]['top_on'], top_off=cl[j]['top_off'], kind='extra', j=j))

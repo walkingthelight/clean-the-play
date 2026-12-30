@@ -24,7 +24,7 @@ import copy
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from . import mxl_io
+from . import margins, mxl_io
 from .music_core import midi_of
 from . import paths
 
@@ -107,7 +107,8 @@ def process_score(root):
     if len(parts) < 2:
         return changes, skipped      # P1 is the benchmark; every other part (one per take) is checked against it, bar for bar
     p1 = parts[0]
-    for p2 in parts[1:]:
+    margin = margins.unique_parts(root)
+    for p2 in (p for p in parts[1:] if p not in margin):
         div1 = div2 = None
         for idx, (m1, m2) in enumerate(zip(p1.findall('measure'), p2.findall('measure'))):
             for m, which in ((m1, 1), (m2, 2)):
