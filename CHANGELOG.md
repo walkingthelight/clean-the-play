@@ -4,6 +4,7 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 
 ## 2026-12-30
 ### Fixed
+- A crash while filing plays could leave some moved to the plays folder with no row in the log. Each row is now saved before its play moves, and the log is written beside itself and swapped in. After a crash a play may be logged twice; none goes unlogged.
 - A MIDI file with its notes on a later track read as empty. Every track is read now.
 - `--regenerate` deleted a play's transcript, its `_best` copy and its dedupe when nothing in the play lined up with the benchmark any more. They are now moved to a new folder under the output folder's `_set_aside`, and the run says so. Nothing is deleted.
 ### Changed

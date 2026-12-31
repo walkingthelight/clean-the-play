@@ -221,21 +221,23 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
         except SystemExit as e:      # a refused benchmark stops that song only; its plays stay pending
             print(f"  not processed (plays stay in {plays_dir}): {e}")
             continue
-        log_rows = []
         for st in stats:
             src = os.path.join(plays_dir, st['play'])
             sha = ledger.play_sha(src)
-            filed = file_play(src, archive_dir, new_name[src])
+            filed = new_name[src]
             q = quality(st['skipped'], st['bars'])
             flagged = q.endswith("bad") or q == "no bars"          # over 40% skipped, or nothing aligned: a loss
             if flagged:
                 bad_runs.append(f"{filed}: {q}")
                 print(f"  FLAG bad run: {filed} ({q})")
-            log_rows.append({"Processed": now.strftime('%Y-%m-%d %H:%M'), "Play": filed, "Benchmark": bench,
-                             "Bars out": st['bars'], "Skipped": st['skipped'], "Output": st['output'] or "(none)",
-                             "Report": os.path.basename(rep), "SHA": sha,
-                             "Note": "; ".join(x for x in ([f"was {st['play']}"] if filed != st['play'] else []) + ([f"BAD RUN, {q}"] if flagged else []))})
-        ledger.append_rows(log_path, log_rows)
+            row = {"Processed": now.strftime('%Y-%m-%d %H:%M'), "Play": filed, "Benchmark": bench,
+                   "Bars out": st['bars'], "Skipped": st['skipped'], "Output": st['output'] or "(none)",
+                   "Report": os.path.basename(rep), "SHA": sha,
+                   "Note": "; ".join(x for x in ([f"was {st['play']}"] if filed != st['play'] else []) + ([f"BAD RUN, {q}"] if flagged else []))}
+            # the row is saved before the play moves: a crash in between leaves the play waiting (and logged twice after the
+            # next run), never filed without a row
+            ledger.append_rows(log_path, [row])
+            file_play(src, archive_dir, filed)
     if bad_runs:
         print("\nBAD RUNS (over 40% skipped, usually an unusable play, not a tool fault):\n  " + "\n  ".join(bad_runs))
 

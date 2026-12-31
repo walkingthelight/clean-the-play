@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 
 COLUMNS = ["Processed", "Play", "Benchmark", "Bars out", "Skipped", "Output", "Report", "SHA", "Note"]
 INTRO = """# Clean the Play: processing log
@@ -193,14 +194,22 @@ def read_log(path):
 
 
 def append_rows(path, rows):
+    """Add rows to the log. The new log is written beside it and swapped in, so a crash leaves the old one whole."""
+    path = os.path.realpath(path)          # a linked log stays a link
     new = not os.path.exists(path)
-    with open(path, 'a', encoding='utf-8') as f:
-        if new:
-            f.write(INTRO)
-            f.write("| " + " | ".join(COLUMNS) + " |\n")
-            f.write("|" + "|".join("---" for _ in COLUMNS) + "|\n")
-        for r in rows:
-            f.write(_row_line(r))
+    if new:
+        text = INTRO + "| " + " | ".join(COLUMNS) + " |\n" + "|" + "|".join("---" for _ in COLUMNS) + "|\n"
+    else:
+        with open(path, 'rb') as f:
+            text = f.read().decode('utf-8')
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, 'w', encoding='utf-8', newline='') as f:
+        f.write(text + "".join(_row_line(r) for r in rows))
+        f.flush()
+        os.fsync(f.fileno())
+    if not new:
+        shutil.copymode(path, tmp)
+    os.replace(tmp, path)
 
 
 def is_processed(rows, name, sha):
