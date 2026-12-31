@@ -127,7 +127,7 @@ A preset is a list of slots from highest to lowest, taken from SATB, SSAA and TT
 | `ttbb-chamber` | viola, violas, bassoon, cello |
 | `ttbb-sax` | alto, tenor, tenor, baritone sax |
 
-In `ttbb-brass` the trumpets come first. A line with a note below the trumpet's range (F#3 sounding) goes to a euphonium or the
+In `ttbb-brass` the trumpets come first. A line with a note below the trumpet's range (E3 sounding) goes to a euphonium or the
 bass trombone.
 
 **Family shortcuts.** `sax` is `satb-sax`, falling back to `ssaa-sax-brass` (a euphonium for the baritone) if notes are out of range.
