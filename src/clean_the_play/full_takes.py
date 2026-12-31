@@ -22,7 +22,7 @@ then
 --octaves fold (default) | exact: fold writes every note at its sounding pitch nearest the benchmark, one vote per pitch class, with a take's
 own extra octaves kept as separate doubling notes (see dedupe_takes.py); exact votes on exact pitches.
 --tol (default 1): notes of one pitch whose onsets are within that many sixteenths count as the same note (each take votes
-once); 0 = exact onsets only. Unique notes keep their own onset.
+once; its second strike of that pitch is a note of its own); 0 = exact onsets only. Unique notes keep their own onset.
 A song can have its own rule, in paths.CLEAN_THE_PLAY_TAKE_RULES (take_rules.json in the project folder, outside Git):
 {"<song>": {"min_takes": 2, "from_bar": 34}} sends a note that fewer than 2 takes have to Unique from bar 34 on, whatever share of
 the takes that is (bar 1 is the first full bar, as MuseScore numbers it). Other songs are not touched. A file that cannot be followed stops the run.
