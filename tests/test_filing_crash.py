@@ -78,6 +78,31 @@ class LogFile(unittest.TestCase):
             self.assertEqual([r['Play'] for r in ledger.read_log(str(real))], ['a', 'b'])
             self.assertEqual(real.stat().st_mode & 0o777, 0o640)
 
+    def test_two_runs_writing_at_once_lose_no_row(self):
+        add = textwrap.dedent('''
+            import sys
+            from clean_the_play import ledger
+            for i in range(60):
+                ledger.append_rows(sys.argv[1], [{'Processed': '2026-01-01 09:00', 'Play': f'{sys.argv[2]}{i}'}])
+        ''')
+        with tempfile.TemporaryDirectory() as t:
+            log = str(pathlib.Path(t, 'log.md'))
+            ledger.append_rows(log, [])
+            env = {**os.environ, 'PYTHONPATH': SRC, 'PYTHONDONTWRITEBYTECODE': '1'}
+            for r in [subprocess.Popen([sys.executable, '-c', add, log, who], env=env) for who in 'abc']:
+                self.assertEqual(r.wait(), 0)
+            self.assertEqual(len(ledger.read_log(log)), 180)
+
+    def test_a_read_only_log_is_refused_not_replaced(self):
+        with tempfile.TemporaryDirectory() as t:
+            log = pathlib.Path(t, 'log.md')
+            ledger.append_rows(str(log), [])
+            log.chmod(0o444)
+            before = log.read_bytes()
+            with self.assertRaises(PermissionError):
+                ledger.append_rows(str(log), [{'Play': 'a'}])
+            self.assertEqual(log.read_bytes(), before)
+
 
 if __name__ == '__main__':
     unittest.main()
