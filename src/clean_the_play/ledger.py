@@ -14,12 +14,14 @@ an assistant that decides which pairs are high confidence and leaves the rest ou
 <song>_play / <song>_benchmark convention. read_matches checks the file and refuses the whole run if anything in it is wrong;
 suggest ranks benchmarks for each play to help whoever writes the matches.
 """
+import contextlib
 import datetime
 import difflib
 import hashlib
 import json
 import os
 import re
+import shutil
 
 COLUMNS = ["Processed", "Play", "Benchmark", "Bars out", "Skipped", "Output", "Report", "SHA", "Note"]
 INTRO = """# Clean the Play: processing log
@@ -193,14 +195,42 @@ def read_log(path):
 
 
 def append_rows(path, rows):
-    new = not os.path.exists(path)
-    with open(path, 'a', encoding='utf-8') as f:
-        if new:
-            f.write(INTRO)
-            f.write("| " + " | ".join(COLUMNS) + " |\n")
-            f.write("|" + "|".join("---" for _ in COLUMNS) + "|\n")
-        for r in rows:
-            f.write(_row_line(r))
+    """Add rows to the log. The new log is written beside it and swapped in, so a crash leaves the old one whole."""
+    path = os.path.realpath(path)          # a linked log stays a link
+    if os.path.exists(path) and not os.access(path, os.W_OK):
+        raise PermissionError(f"the log is read-only: {path}")
+    with _one_writer(os.path.dirname(path)):
+        if os.path.exists(path):
+            new = False
+            with open(path, 'rb') as f:
+                text = f.read().decode('utf-8')
+        else:
+            new = True
+            text = INTRO + "| " + " | ".join(COLUMNS) + " |\n" + "|" + "|".join("---" for _ in COLUMNS) + "|\n"
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, 'w', encoding='utf-8', newline='') as f:
+            f.write(text + "".join(_row_line(r) for r in rows))
+            f.flush()
+            os.fsync(f.fileno())
+        if not new:
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def _one_writer(folder):
+    """Hold a lock on the log's folder, so two runs never write the log at once. (No lock where there is no fcntl.)"""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    fd = os.open(folder or '.', os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def is_processed(rows, name, sha):

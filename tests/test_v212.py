@@ -92,7 +92,9 @@ class Regenerate(unittest.TestCase):
             self.assertEqual([p.name for p in (d / 'reports').iterdir()], ['greensleeves_benchmark_transcription_report.md'])
             with mock.patch.object(run, 'analyse_file', return_value=(0, [], [])):
                 run.regenerate(*args, songs=['greensleeves'])
-            self.assertEqual(list((d / 'out').rglob('*.mxl')) + list((d / 'dedupe').iterdir()), [])     # nothing aligns: no stale files
+            left = [p for p in (d / 'out').rglob('*.mxl') if '_set_aside' not in p.parts]
+            self.assertEqual(left + list((d / 'dedupe').iterdir()), [])          # nothing aligns: no stale files
+            self.assertEqual(len(list((d / 'out' / '_set_aside').rglob('*.mxl'))), 4)      # both transcripts and dedupes are kept
 
 
 if __name__ == '__main__':

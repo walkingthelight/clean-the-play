@@ -50,10 +50,11 @@ def rnd_grid(x, g=GRID):
 def analyse_file(midi_path, flat, fim):
     """Split the file into takes at markers and analyse each take against the benchmark. Notes match by pitch class
     (the take may be in any octave) and stay in the octave as played, so off is always 0. Returns (0, [take analyses], file log)."""
-    notes, _, _ = read_notes(midi_path)
+    said = []
+    notes, _, _ = read_notes(midi_path, said)
     takes, flog = split_takes(notes)
     takes, plog = split_on_pauses(takes)      # more than 4 s of silence = a new take
-    flog = flog + plog
+    flog = said + flog + plog
     cls = [make_clusters(t) for t in takes]
     off = 0
     res = [align(cl, flat, fim, off) for cl in cls]

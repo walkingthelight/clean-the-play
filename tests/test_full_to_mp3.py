@@ -72,13 +72,14 @@ class TestChain(unittest.TestCase):
 
 
 class TestBrass(unittest.TestCase):
-    def test_trumpet_only_takes_lines_the_euphonium_cannot_reach(self):
-        low = [('benchmark', line(56, 65)), ('Common', line(56, 65)), ('Rare', line(56, 65))]
-        self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], low)], ['euphonium', 'euphonium', 'trumpet'])
-        high = [('benchmark', line(60, 80)), ('Common', line(54, 80)), ('Rare', line(30, 40))]
-        r = F.assign(F.QUARTETS['ttbb-brass'], high)
-        self.assertEqual([x[1] for x in r[:2]], ['trumpet', 'trumpet'])
-        self.assertEqual([x[3] for x in r[:2]], [0, 0])
+    def test_trumpets_on_top_euphoniums_underneath(self):
+        all_fit = [('benchmark', line(56, 65)), ('Common', line(56, 65)), ('Rare', line(56, 65))]
+        self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], all_fit)], ['trumpet', 'trumpet', 'euphonium'])
+        self.assertEqual(F.QUARTETS['ttbb-brass'][4], 'bass-trombone')
+
+    def test_a_line_below_the_trumpet_goes_to_a_euphonium(self):
+        lines = [('benchmark', line(53, 65)), ('Common', line(54, 65)), ('Rare', line(54, 65))]     # 53 is E#3, a half step too low
+        self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], lines)], ['euphonium', 'trumpet', 'trumpet'])
 
 
 class TestTables(unittest.TestCase):

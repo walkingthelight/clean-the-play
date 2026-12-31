@@ -77,9 +77,9 @@ QUARTETS = {
     'ssaa-woodwind': ['flute', 'oboe', 'english-horn', 'bassoon'],
     'ssaa-strings': ['violin', 'violin2', 'violas', 'cello'],
     'ssaa-sax-brass': ['soprano', 'alto', 'tenor', 'euphonium'],     # the mix was soprano sax/flugelhorn, flugelhorn/alto, alto, euphonium/tenor
-    # the mix started with a flugelhorn, then Euphonium 1, Euphonium 2, bass trombone/tuba. The euphoniums come first; the trumpets (not in the
-    # sheet; they stand in for the flugelhorn) only take a line the euphonium cannot reach (above its Bb4).
-    'ttbb-brass': ['euphonium', 'euphonium', 'trumpet', 'trumpet', 'bass-trombone'],
+    # trumpets on top (they stand in for the sheet's flugelhorn), euphoniums underneath, bass trombone at the bottom. A line with a note
+    # below the trumpet's F#3 goes to the next slot that can play it.
+    'ttbb-brass': ['trumpet', 'trumpet', 'euphonium', 'euphonium', 'bass-trombone'],
     'ttbb-chamber': ['viola', 'violas', 'bassoon', 'cello'],
     'ttbb-sax': ['alto', 'tenor', 'tenor', 'baritone'],
 }
