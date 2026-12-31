@@ -14,7 +14,7 @@ def read_notes(path):
     notes = []
     ccs = []
     abs_ticks = 0
-    for msg in m.tracks[0]:
+    for msg in mido.merge_tracks(m.tracks):      # every track, in time order
         abs_ticks += msg.time
         t += mido.tick2second(msg.time, tpb, tempo)
         if msg.type == 'set_tempo':
