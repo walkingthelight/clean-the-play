@@ -22,7 +22,7 @@ then
 --octaves fold (default) | exact: fold writes every note at its sounding pitch nearest the benchmark, one vote per pitch class, with a take's
 own extra octaves kept as separate doubling notes (see dedupe_takes.py); exact votes on exact pitches.
 --tol (default 1): notes of one pitch whose onsets are within that many sixteenths count as the same note (each take votes
-once); 0 = exact onsets only. Unique notes keep their own onset.
+once; its second strike of that pitch is a note of its own); 0 = exact onsets only. Unique notes keep their own onset.
 A song can have its own rule, in paths.CLEAN_THE_PLAY_TAKE_RULES (take_rules.json in the project folder, outside Git):
 {"<song>": {"min_takes": 2, "from_bar": 34}} sends a note that fewer than 2 takes have to Unique from bar 34 on, whatever share of
 the takes that is (bar 1 is the first full bar, as MuseScore numbers it). Other songs are not touched. A file that cannot be followed stops the run.
@@ -49,7 +49,7 @@ from . import musescore
 from . import mxl_io
 from . import bench_notation
 from . import piano as piano_mod
-from .full_to_mp3 import MS_INSTRUMENTS, muse_entry
+from .full_to_mp3 import INSTRUMENTS, MS_INSTRUMENTS, SAXES, muse_entry
 from .align_lib import parse_score
 from .music_core import make_spell, tidy
 from .notes_lib import read_notes
@@ -203,6 +203,16 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
                 for pitch in [p for p, voters in tier[on].items() if len({ti for ti, _ in voters}) < min_takes]:
                     rest.append((on, pitch, tier[on].pop(pitch), False))
 
+    struck = {}                                 # pitch -> its onsets in Common and Rare
+    for tier in tiers.values():
+        for on, notes in tier.items():
+            for pitch in notes:
+                struck.setdefault(pitch, []).append(on)
+
+    def until_restruck(on, pitch, d):
+        """d, ending early when the same pitch is struck again within tol: the two strikes never sound over each other."""
+        return min([d] + [o - on for o in struck.get(pitch, ()) if 0 < o - on < d and o - on <= tol])
+
     def chords(tier):
         ons = sorted(o for o in tier if tier[o])
         out = []
@@ -211,14 +221,18 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
             d = dt.median_length(durs)
             if i + 1 < len(ons):
                 d = tidy(min(d, ons[i + 1] - on))
-            out.append(dict(on=on, dur=d, pitches=sorted(tier[on])))
+            chord = dict(on=on, dur=d, pitches=sorted(tier[on]))
+            short = {p: until_restruck(on, p, d) for p in chord['pitches']}        # only the Piano part needs these: one staff holds both
+            if any(v < d for v in short.values()):
+                chord['short'] = {p: v for p, v in short.items() if v < d}
+            out.append(chord)
         return out
 
     def rare_notes(tier):                       # one note per (onset, pitch), median length, for lane laying
         out = []
         for on in sorted(tier):
             for pitch, voters in sorted(tier[on].items()):
-                d = dt.median_length([e['dur'] for _, e in voters])
+                d = until_restruck(on, pitch, dt.median_length([e['dur'] for _, e in voters]))
                 out.append(dict(on=on, dur=d, pitch=pitch, takes={takes[ti][0] for ti, _ in voters}, notscore=False, opt=False))
         return out
 
@@ -473,7 +487,9 @@ def write_scores(scores, out_dir):
         made = {str(p) for p in musescore.mxls_to_mscz(jobs, tmp)}
     out = {song: p for song, p in out.items() if p in made}
     for p in out.values():
-        musescore.set_score_sounds(p, {k: muse_entry(v) for k, v in MS_INSTRUMENTS.items()})   # the melody and the Piano part on Muse Sounds
+        # the melody and the Piano part on Muse Sounds; a sax melody stays that sax where Muse Sounds are not installed
+        musescore.set_score_sounds(p, {k: muse_entry(v) for k, v in MS_INSTRUMENTS.items()},
+                                   backup_programs={k: INSTRUMENTS[v][3] - 1 for k, v in MS_INSTRUMENTS.items() if v in SAXES})
     return out
 
 
@@ -630,6 +646,7 @@ def main():
               + f"; benchmark match: {st['bench_held']} held to the melody's length ({st['bench_hold_stopped']} stopped at the next note), "
                 f"{st['bench_resplit']} written with the melody's splits"
                 + clef_note(st['clefs'])
+              + (f"; WARNING: {st['piano_lanes_over']} line(s) of the Piano part did not fit in four voices and were left out" if st.get('piano_lanes_over') else '')
               + (f"; this song's rule: {st['take_rule']['min_takes']} takes needed from bar {st['take_rule']['from_bar']}" if st['take_rule'] else ''))
 
     if skipped:

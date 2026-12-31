@@ -5,6 +5,8 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 ## 2026-12-31
 
 ### Fixed
+- Quick repeats of a note came out as one note when takes were combined: two strikes of a pitch by one take, a sixteenth apart, were counted as a single strike. Each is now a note of its own in full scores, and in the Piano part the first ends where the second starts. A take's accidental double strike now counts too. A warning says when the Piano part has more than four voices and some are left out.
+- Full scores: a sax melody's backup sound was piano, heard where Muse Sounds are not installed. It is now the same sax.
 - The trumpet's lowest note was its written F#3 used as a sounding pitch. A B flat trumpet sounds a step lower, so the range is now E3 to Bb5 sounding, and a line that touches F3 or E3 stays on a trumpet.
 
 ### Added

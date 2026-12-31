@@ -1,5 +1,7 @@
 """full_takes: onset clustering, Common / Rare / Unique tiers, the benchmark rule, file discovery and an end-to-end build."""
 import os
+import shutil
+import re
 import sys
 import tempfile
 import unittest
@@ -11,7 +13,7 @@ from pathlib import Path
 import mido
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from clean_the_play import full_takes as F
+from clean_the_play import full_takes as F, piano
 from clean_the_play import musescore
 
 needs_musescore = unittest.skipUnless(musescore.MSCORE.exists(), 'needs MuseScore 4')
@@ -28,12 +30,68 @@ def vote(takes, bench=None, common=0.5, rare=0.2, tol=1):
     return F.tiered_vote(takes, BARS[0], BARS[1], bench or {}, common, rare, tol)
 
 
+class BackupSound(unittest.TestCase):
+    """The program a score plays on a computer without Muse Sounds."""
+
+    def made(self, melody_id):
+        def part(pid, name, iid, program):
+            return (f'<Part id="{pid}"><trackName>{name}</trackName><Instrument id="{iid}"><Channel><program value="{program}"/>'
+                    f'</Channel></Instrument></Part>')
+        mscx = '<museScore><Score>' + part('1', 'Lead', melody_id, 0) + part('2', 'Piano', 'piano', 0) + '</Score></museScore>'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'x.mscz')
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('x.mscx', mscx)
+                z.writestr('audiosettings.json', '{}')
+            with mock.patch.object(F.mxl_io, 'write_mxl'), mock.patch.object(F.musescore, 'mxls_to_mscz',
+                    side_effect=lambda jobs, t: [shutil.copy(path, jobs[0][1])]):
+                out = F.write_scores({'x': None}, os.path.join(tmp, 'out'))['x']
+            with zipfile.ZipFile(out) as z:
+                return re.findall(r'<program value="(\d+)"', z.read('x.mscx').decode())
+
+    def test_each_sax_keeps_its_own_sound_and_the_piano_is_untouched(self):
+        for sax, program in (('soprano', '64'), ('alto', '65'), ('tenor', '66'), ('baritone', '67')):
+            self.assertEqual(self.made(f'{sax}-saxophone'), [program, '0'])
+
+    def test_a_melody_that_is_not_a_sax_is_left_alone(self):
+        self.assertEqual(self.made('violin'), ['0', '0'])
+
+
+class RepeatedStrikes(unittest.TestCase):
+    def vote(self, first, again, others, tol=1):
+        """Five takes: the first strikes `first` then `again`; the other four strike `others`. Notes are (on, pitch, dur)."""
+        def t(name, notes):
+            return name, name, [dict(on=o, pitch=p, dur=d) for o, p, d in notes]
+        takes = [t('a', first + again)] + [t(n, others) for n in 'bcde']
+        return F.tiered_vote(takes, [0], [16], {}, 0.5, 0.2, tol)[:2]
+
+    def piano_lengths(self, common, rare):
+        treble, bass = piano.split_notes(common, rare)
+        return sorted((n['on'], n['pitch'], n['dur']) for n in treble + bass)
+
+    def test_only_the_struck_again_pitch_of_a_chord_is_shortened(self):
+        chord = [(0, 60, 8), (0, 64, 8), (0, 67, 8)]
+        common, rare = self.vote([(0, 60, 1), (0, 64, 8), (0, 67, 8)], [(1, 60, 7)], chord)
+        self.assertEqual([(c['on'], c['dur'], c['pitches']) for c in common], [(0, 8, [60, 64, 67])])   # the Common staff keeps the chord
+        self.assertEqual([(n['on'], n['dur'], n['pitch']) for n in rare], [(1, 7, 60)])
+        self.assertEqual(self.piano_lengths(common, rare), [(0, 48, 1), (0, 64, 8), (0, 67, 8), (1, 48, 7), (1, 60, 7)])
+
+    def test_a_strike_less_than_a_sixteenth_later_still_ends_the_first(self):
+        common, rare = self.vote([(0, 60, 0.5)], [(0.5, 60, 4)], [(0, 60, 1)])
+        self.assertEqual(self.piano_lengths(common, rare)[:2], [(0, 48, 0.5), (0, 60, 0.5)])
+
+    def test_a_strike_farther_than_the_tolerance_changes_nothing(self):
+        common, rare = self.vote([(0, 60, 1)], [(3, 60, 4)], [(0, 60, 8)], tol=2)
+        self.assertNotIn('short', common[0])
+
+
 class Clustering(unittest.TestCase):
     def test_near_onsets_are_one_note_and_each_take_votes_once(self):
         takes = [take('a', (0, 60)), take('b', (1, 60)), take('c', (0, 60), (1, 60))]
         notes = F.cluster_notes(takes, 1)
-        self.assertEqual(list(notes), [(0, 60)])
-        self.assertEqual([ti for ti, _ in notes[(0, 60)]], [0, 1, 2])     # c is counted once, with its nearest event
+        self.assertEqual(sorted(notes), [(0, 60), (1, 60)])
+        self.assertEqual([ti for ti, _ in notes[(0, 60)]], [0, 1, 2])     # c votes once here, with its nearest strike
+        self.assertEqual([ti for ti, _ in notes[(1, 60)]], [2])           # its second strike is a note of its own
         self.assertEqual(notes[(0, 60)][2][1]['on'], 0)
 
     def test_tolerance_zero_keeps_exact_onsets(self):
