@@ -5,6 +5,8 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 ## 2026-12-30
 ### Fixed
 - `--regenerate` deleted a play's transcript, its `_best` copy and its dedupe when nothing in the play lined up with the benchmark any more. They are now moved to a new folder under the output folder's `_set_aside`, and the run says so. Nothing is deleted.
+### Changed
+- `ttbb-brass`: the trumpets now take slots 1 and 2 and the euphoniums slots 3 and 4; the bass trombone stays fifth. A line with a note below the trumpet's F#3 goes to the next slot that can play it.
 
 ## 2026-12-29
 ### Fixed

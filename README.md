@@ -123,11 +123,12 @@ A preset is a list of slots from highest to lowest, taken from SATB, SSAA and TT
 | `ssaa-woodwind` | flute, oboe, English horn, bassoon |
 | `ssaa-strings` | violin, violin 2, violas, cello |
 | `ssaa-sax-brass` | soprano, alto, tenor sax, euphonium |
-| `ttbb-brass` | euphonium, euphonium, trumpet, trumpet, bass trombone |
+| `ttbb-brass` | trumpet, trumpet, euphonium, euphonium, bass trombone |
 | `ttbb-chamber` | viola, violas, bassoon, cello |
 | `ttbb-sax` | alto, tenor, tenor, baritone sax |
 
-In `ttbb-brass` the euphoniums come first, and the trumpets only take a line the euphonium can't reach.
+In `ttbb-brass` the trumpets come first. A line with a note below the trumpet's range (F#3 sounding) goes to a euphonium or the
+bass trombone.
 
 **Family shortcuts.** `sax` is `satb-sax`, falling back to `ssaa-sax-brass` (a euphonium for the baritone) if notes are out of range.
 `winds` is `ssaa-woodwind`, `strings` is `satb-strings`, and `brass` is `ttbb-brass`. When a shortcut has more than one candidate, the
