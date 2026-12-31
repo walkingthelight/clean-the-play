@@ -211,7 +211,7 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
 
     def until_restruck(on, pitch, d):
         """d, ending early when the same pitch is struck again within tol: the two strikes never sound over each other."""
-        return min([d] + [o - on for o in struck.get(pitch, ()) if 0 < o - on <= min(tol, d - 1)])
+        return min([d] + [o - on for o in struck.get(pitch, ()) if 0 < o - on < d and o - on <= tol])
 
     def chords(tier):
         ons = sorted(o for o in tier if tier[o])
@@ -221,8 +221,11 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
             d = dt.median_length(durs)
             if i + 1 < len(ons):
                 d = tidy(min(d, ons[i + 1] - on))
-            d = min(until_restruck(on, pitch, d) for pitch in tier[on])
-            out.append(dict(on=on, dur=d, pitches=sorted(tier[on])))
+            chord = dict(on=on, dur=d, pitches=sorted(tier[on]))
+            short = {p: until_restruck(on, p, d) for p in chord['pitches']}        # only the Piano part needs these: one staff holds both
+            if any(v < d for v in short.values()):
+                chord['short'] = {p: v for p, v in short.items() if v < d}
+            out.append(chord)
         return out
 
     def rare_notes(tier):                       # one note per (onset, pitch), median length, for lane laying

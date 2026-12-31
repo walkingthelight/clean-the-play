@@ -1,6 +1,7 @@
 """The piano part of a full-takes score: Common and Rare together on one grand staff.
 
-Every note of the Common chords and the Rare notes is kept at its onset and length. The notes sounding together at an onset are split
+Every note of the Common chords and the Rare notes is kept at its onset and length
+(a Common note that is struck again within the onset tolerance ends where that strike starts). The notes sounding together at an onset are split
 in half by pitch: the higher half on the treble staff, the lower half on the bass staff written an octave down (an odd group gives
 its extra note to the treble; a single note is doubled, itself in the treble and an octave down in the bass). The audio export plays this part under the melody. Each staff is laid out like any
 other full-takes staff (chords of one onset and length, extra lanes as voices, up to four per staff), then the benchmark's note
@@ -19,7 +20,7 @@ def split_notes(common, rare):
     by pitch and split in half: the higher half goes to the treble staff at its own pitch, the lower half to the bass staff written an
     octave down (pitch - 12). An odd group gives its extra note to the treble: 2 notes = 1 + 1; 3 = 2 + 1; 4 = 2 + 2; 5 = 3 + 2. A single
     note is the exception: it is doubled, itself in the treble and an octave down in the bass."""
-    notes = [dict(on=c['on'], dur=c['dur'], pitch=p, takes=set(), notscore=False, opt=False) for c in common for p in c['pitches']]
+    notes = [dict(on=c['on'], dur=c.get('short', {}).get(p, c['dur']), pitch=p, takes=set(), notscore=False, opt=False) for c in common for p in c['pitches']]
     notes += [dict(n, takes=set(), notscore=False, opt=False) for n in rare]
     groups = {}
     for n in notes:
