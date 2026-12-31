@@ -1,5 +1,7 @@
 """full_takes: onset clustering, Common / Rare / Unique tiers, the benchmark rule, file discovery and an end-to-end build."""
 import os
+import shutil
+import re
 import sys
 import tempfile
 import unittest
@@ -26,6 +28,33 @@ def take(label, *notes):
 
 def vote(takes, bench=None, common=0.5, rare=0.2, tol=1):
     return F.tiered_vote(takes, BARS[0], BARS[1], bench or {}, common, rare, tol)
+
+
+class BackupSound(unittest.TestCase):
+    """The program a score plays on a computer without Muse Sounds."""
+
+    def made(self, melody_id):
+        def part(pid, name, iid, program):
+            return (f'<Part id="{pid}"><trackName>{name}</trackName><Instrument id="{iid}"><Channel><program value="{program}"/>'
+                    f'</Channel></Instrument></Part>')
+        mscx = '<museScore><Score>' + part('1', 'Lead', melody_id, 0) + part('2', 'Piano', 'piano', 0) + '</Score></museScore>'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'x.mscz')
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('x.mscx', mscx)
+                z.writestr('audiosettings.json', '{}')
+            with mock.patch.object(F.mxl_io, 'write_mxl'), mock.patch.object(F.musescore, 'mxls_to_mscz',
+                    side_effect=lambda jobs, t: [shutil.copy(path, jobs[0][1])]):
+                out = F.write_scores({'x': None}, os.path.join(tmp, 'out'))['x']
+            with zipfile.ZipFile(out) as z:
+                return re.findall(r'<program value="(\d+)"', z.read('x.mscx').decode())
+
+    def test_each_sax_keeps_its_own_sound_and_the_piano_is_untouched(self):
+        for sax, program in (('soprano', '64'), ('alto', '65'), ('tenor', '66'), ('baritone', '67')):
+            self.assertEqual(self.made(f'{sax}-saxophone'), [program, '0'])
+
+    def test_a_melody_that_is_not_a_sax_is_left_alone(self):
+        self.assertEqual(self.made('violin'), ['0', '0'])
 
 
 class RepeatedStrikes(unittest.TestCase):

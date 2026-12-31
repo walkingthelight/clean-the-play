@@ -59,9 +59,19 @@ def part_names(mscx_text):
     return {m.group(1): m.group(2) for m in re.finditer(r'<Part id="([^"]+)">.*?<trackName>([^<]*)</trackName>', mscx_text, re.S)}
 
 
-def set_score_sounds(mscz, melody_sounds, name='Piano'):
+def set_first_program(mscx_text, program):
+    """The score XML with the first instrument's backup sound (the program MuseScore plays when its Muse Sound is not there) set to
+    `program` (0-based General MIDI). Everything else is left as it is."""
+    import re
+    first = re.search(r'<Instrument\b[^>]*>.*?</Instrument>', mscx_text, re.S)
+    block = re.sub(r'<program value="\d+"', f'<program value="{program}"', first.group(0))
+    return mscx_text[:first.start()] + block + mscx_text[first.end():]
+
+
+def set_score_sounds(mscz, melody_sounds, name='Piano', backup_programs=None):
     """Put a full score on Muse Sounds in its audiosettings.json (in place): the part called `name` on the Grand Piano, the first part (the
-    benchmark) on melody_sounds[its instrument id]; every other part keeps MuseScore's default sound. Returns the part ids that were set."""
+    benchmark) on melody_sounds[its instrument id]; every other part keeps MuseScore's default sound. backup_programs {instrument id: program}
+    also sets the first part's backup sound, for the computer without Muse Sounds. Returns the part ids that were set."""
     with zipfile.ZipFile(mscz) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
     mscx = next(d for i, d in items if i.filename.endswith('.mscx')).decode('utf-8')
@@ -75,6 +85,8 @@ def set_score_sounds(mscz, melody_sounds, name='Piano'):
     settings = audiosettings({pid: instruments[pid] for pid in sounds}, sounds).encode('utf-8')
     with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
         for i, d in items:
+            if i.filename.endswith('.mscx') and instruments.get(first) in (backup_programs or {}):
+                d = set_first_program(mscx, backup_programs[instruments[first]]).encode('utf-8')
             z.writestr(i.filename, settings if i.filename == 'audiosettings.json' else d)
     return list(sounds)
 

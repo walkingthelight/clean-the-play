@@ -49,7 +49,7 @@ from . import musescore
 from . import mxl_io
 from . import bench_notation
 from . import piano as piano_mod
-from .full_to_mp3 import MS_INSTRUMENTS, muse_entry
+from .full_to_mp3 import INSTRUMENTS, MS_INSTRUMENTS, SAXES, muse_entry
 from .align_lib import parse_score
 from .music_core import make_spell, tidy
 from .notes_lib import read_notes
@@ -487,7 +487,9 @@ def write_scores(scores, out_dir):
         made = {str(p) for p in musescore.mxls_to_mscz(jobs, tmp)}
     out = {song: p for song, p in out.items() if p in made}
     for p in out.values():
-        musescore.set_score_sounds(p, {k: muse_entry(v) for k, v in MS_INSTRUMENTS.items()})   # the melody and the Piano part on Muse Sounds
+        # the melody and the Piano part on Muse Sounds; a sax melody stays that sax where Muse Sounds are not installed
+        musescore.set_score_sounds(p, {k: muse_entry(v) for k, v in MS_INSTRUMENTS.items()},
+                                   backup_programs={k: INSTRUMENTS[v][3] - 1 for k, v in MS_INSTRUMENTS.items() if v in SAXES})
     return out
 
 
