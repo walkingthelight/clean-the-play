@@ -51,6 +51,7 @@ def musescore_path():
 
 
 CLEAN_THE_PLAY_PROJECT = _setting("CTP_PROJECT_DIR", "project_dir", "~/clean-the-play")   # run log, benchmark matches
+CLEAN_THE_PLAY_TAKE_RULES = CLEAN_THE_PLAY_PROJECT / "take_rules.json"  # per-song voting rules for full_takes.py (optional)
 CLEAN_THE_PLAY = _setting("CTP_DATA_DIR", "data_dir", CLEAN_THE_PLAY_PROJECT / "working files")   # benchmark .mscz/.mxl + live .mid in; transcriptions + reports out (subfolders are archives)
 CLEAN_THE_PLAY_BATCH = CLEAN_THE_PLAY / "_to_be_processed"      # --pending input: plays waiting to be run; (--batch input: <song>_benchmark.mxl + <song>_play[N].mid)
 CLEAN_THE_PLAY_TRANSCRIPTS = CLEAN_THE_PLAY / "_transcripts"    # --pending output: <song> <YYMMDD>.mxl

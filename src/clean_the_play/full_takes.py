@@ -23,6 +23,9 @@ then
 own extra octaves kept as separate doubling notes (see dedupe_takes.py); exact votes on exact pitches.
 --tol (default 1): notes of one pitch whose onsets are within that many sixteenths count as the same note (each take votes
 once); 0 = exact onsets only. Unique notes keep their own onset.
+A song can have its own rule, in paths.CLEAN_THE_PLAY_TAKE_RULES (take_rules.json in the project folder, outside Git):
+{"<song>": {"min_takes": 2, "from_bar": 34}} sends a note that fewer than 2 takes have to Unique from bar 34 on, whatever share of
+the takes that is (bar 1 is the first full bar, as MuseScore numbers it). Other songs are not touched. A file that cannot be followed stops the run.
 A take "played" a bar when any note sounds in it. Rare and Unique use as many staves as they need (4 voices each).
 Rare reads like an instrument part: Common plus the Rare notes. Each visible rest in the first Rare staff is replaced by Common's notes
 and rests over the same time when that fits whole (see fill_rare: nothing in Rare is cut, moved or changed). --no-rare-fill leaves the Rare
@@ -31,6 +34,7 @@ written in plain treble and bass clefs, changing clef where that saves ledger li
 ties (bench_notation.py); --no-bench-notation skips that. The Common / Rare / Unique counts (and the tally) are the votes, not the filled staff.
 """
 import glob
+import json
 import math
 import os
 import re
@@ -129,15 +133,56 @@ def cluster_notes(takes, tol):
     return out
 
 
-def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol=1, bench_notes=None):
+def take_rules(path=None):
+    """Every song's own voting rule, from paths.CLEAN_THE_PLAY_TAKE_RULES: a JSON file {"<song>": {"min_takes": 2, "from_bar": 34}}.
+    {} when there is no file. It stops on a file it cannot follow, so that a rule is never dropped quietly."""
+    path = paths.CLEAN_THE_PLAY_TAKE_RULES if path is None else path
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding='utf-8') as fh:
+            rules = {song: {'min_takes': 1, 'from_bar': 1, **rule} for song, rule in json.load(fh).items()}
+        for song, rule in rules.items():
+            if set(rule) != {'min_takes', 'from_bar'} or not all(type(v) is int and v >= 1 for v in rule.values()):
+                raise ValueError(f"the rule for {song!r} takes min_takes and from_bar, whole numbers from 1")
+    except (ValueError, TypeError, AttributeError) as e:
+        sys.exit(f"{path}: {e}")
+    return rules
+
+
+def take_rule(song, path=None):
+    """The song's rule, {} when it has none."""
+    return take_rules(path).get(song, {})
+
+
+def unknown_rules(songs, path=None):
+    """Rules naming a song that has no transcripts (a misspelling would otherwise do nothing, unnoticed)."""
+    return sorted(set(take_rules(path)) - set(songs))
+
+
+def warn_unknown_rules(songs):
+    for name in unknown_rules(songs):
+        print(f"WARNING: {paths.CLEAN_THE_PLAY_TAKE_RULES} has a rule for {name!r}, which has no transcripts; it applies to nothing")
+
+
+def rule_for(rule, part):
+    """The rule with from_bar as a position in the part: a pickup bar (number 0) comes before bar 1."""
+    first = part.find('measure')
+    if rule and first is not None and first.get('number') == '0':
+        return dict(rule, from_bar=rule['from_bar'] + 1)
+    return rule
+
+
+def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol=1, bench_notes=None, min_takes=1, from_bar=1):
+    """min_takes: from bar number from_bar (1 = the first) on, a note fewer takes than this have goes to unique whatever its share."""
     played = [dt.played_bars(ev, bar_starts, bar_lens) for _, _, ev in takes]
     n_played = [sum(1 for p in played if i in p) for i in range(len(bar_starts))]
     by_note = dt.fold_notes(takes, tol, bench_notes) if bench_notes else cluster_notes(takes, tol)
     tiers = {'common': {}, 'rare': {}}
     rest = []                                   # (on, pitch, voters, notscore)
     for (on, pitch), voters in by_note.items():
-        n = n_played[dt.bar_of(bar_starts, bar_lens, on)]
-        share = len(voters) / max(1, n)
+        bar = dt.bar_of(bar_starts, bar_lens, on)
+        share = len(voters) / max(1, n_played[bar])
         if share >= common_at - 1e-9:
             tiers['common'].setdefault(on, {})[pitch] = voters
         elif share >= rare_at - 1e-9:
@@ -151,6 +196,12 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
             if top % 12 != bench_attacks[on]:
                 rest.append((on, top, tiers['common'][on].pop(top), True))
                 stats['moved_not_score'] += 1
+    # the minimum comes after the melody check, so that dropping a lone note never changes which note that check sees
+    for tier in tiers.values():
+        for on in tier:
+            if dt.bar_of(bar_starts, bar_lens, on) + 1 >= from_bar:
+                for pitch in [p for p, voters in tier[on].items() if len({ti for ti, _ in voters}) < min_takes]:
+                    rest.append((on, pitch, tier[on].pop(pitch), False))
 
     def chords(tier):
         ons = sorted(o for o in tier if tier[o])
@@ -286,12 +337,12 @@ def fill_rare(common_part, rare_part):
     return stats
 
 
-def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True):
+def build(root, bench_part, measures, flat, info, takes, title, common_at, rare_at, tol=1, fold=True, rare_fill=True, bench_match=True, clef_fit=True, piano=True, rule=None):
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     bench_attacks = {f['slot']: f['midi'] % 12 for f in flat}
     common, rare, unique, stats = tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, tol,
-                                              bench_notes_of(flat) if fold else None)
+                                              bench_notes_of(flat) if fold else None, **rule_for(rule or {}, bench_part))
     r_lanes, r_n = voice_staves(rare)
     u_lanes, u_n = voice_staves(unique)
     spell = make_spell(info)
@@ -401,8 +452,10 @@ def full_score(song, files, common_at=0.5, rare_at=0.2, tol=1, fold=True, rare_f
     except BarsDiffer as e:
         raise SystemExit(f"{e.args[0]} does not have the same bars as {os.path.basename(files[0])}; not combined")
     title = f"{root.findtext('work/work-title') or song} (full takes)"
-    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit, piano)
+    rule = take_rule(song)
+    sc, stats = build(root, part, measures, flat, info, takes, title, common_at, rare_at, tol, fold, rare_fill, bench_match, clef_fit, piano, rule)
     stats['files'] = len(files)
+    stats['take_rule'] = rule
     return sc, stats
 
 
@@ -433,18 +486,18 @@ def full_takes(song, files, out_dir, **options):
     return out[song], stats
 
 
-def tally(files, common_at, rare_at, tol, fold=True):
+def tally(files, common_at, rare_at, tol, fold=True, song=None):
     """Notes per tier for one song, counted exactly as full_takes() would write them (no file written).
     Returns dict(plays, takes, bars, common, rare, unique) or dict(error=...) when the plays' bars differ."""
     try:
-        (_, _, measures, flat, _), takes = gather(files)
+        (_, part, measures, flat, _), takes = gather(files)
     except BarsDiffer as e:
         return dict(error=f"{e.args[0]} has different bars")
     bar_starts = [round(m['start'] * 4) for m in measures]
     bar_lens = [round(m['len'] * 4) for m in measures]
     attacks = {f['slot']: f['midi'] % 12 for f in flat}
     common, rare, unique, _ = tiered_vote(takes, bar_starts, bar_lens, attacks, common_at, rare_at, tol,
-                                          bench_notes_of(flat) if fold else None)
+                                          bench_notes_of(flat) if fold else None, **rule_for(take_rule(song) if song else {}, part))
     return dict(plays=len(files), takes=len(takes), bars=len(measures), common=sum(len(c['pitches']) for c in common),
                 rare=len(rare), unique=len(unique))
 
@@ -476,9 +529,11 @@ def write_tally(path, common_at, rare_at, tol, fold=True, limit=MAX_PLAYS):
                f'Rank by % Common ({RANK_MIN_TAKES}+ takes)'])
     for c in ws[1]:
         c.font = Font(bold=True)
-    for song, files in sorted(find_transcripts().items()):
+    found = find_transcripts()
+    warn_unknown_rules(found)                   # this also stops on a bad rules file, before any song
+    for song, files in sorted(found.items()):
         files = current_plays(files, limit)
-        t = tally(files, common_at, rare_at, tol, fold)
+        t = tally(files, common_at, rare_at, tol, fold, song)
         r = ws.max_row + 1
         if 'error' in t:
             ws.append([song, len(files)] + [None] * 9 + [t['error']])
@@ -546,6 +601,7 @@ def main():
         sys.exit(__doc__.split('\n\n')[0])
     found = find_transcripts()
     songs = sorted(found) if allflag else [args[0]]
+    warn_unknown_rules(found)                   # this also stops on a bad rules file: an --all run would skip every song over it
     skipped, scores, all_stats = [], {}, {}
     for s in songs:
         if s not in found:
@@ -573,7 +629,8 @@ def main():
                  if 'rare_rests' in st else '')
               + f"; benchmark match: {st['bench_held']} held to the melody's length ({st['bench_hold_stopped']} stopped at the next note), "
                 f"{st['bench_resplit']} written with the melody's splits"
-                + clef_note(st['clefs']))
+                + clef_note(st['clefs'])
+              + (f"; this song's rule: {st['take_rule']['min_takes']} takes needed from bar {st['take_rule']['from_bar']}" if st['take_rule'] else ''))
 
     if skipped:
         print(f"\n{len(skipped)} song(s) skipped: {', '.join(skipped)}")

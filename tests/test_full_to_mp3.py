@@ -77,8 +77,12 @@ class TestBrass(unittest.TestCase):
         self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], all_fit)], ['trumpet', 'trumpet', 'euphonium'])
         self.assertEqual(F.QUARTETS['ttbb-brass'][4], 'bass-trombone')
 
-    def test_a_line_below_the_trumpet_goes_to_a_euphonium(self):
-        lines = [('benchmark', line(53, 65)), ('Common', line(54, 65)), ('Rare', line(54, 65))]     # 53 is E#3, a half step too low
+    def test_the_trumpet_reaches_e3_sounding_and_no_lower(self):
+        low, high = F.INSTRUMENTS['trumpet'][1]
+        self.assertEqual((low, high), (52, 82))          # E3 (written F#3) to B flat 5 (written C6)
+        lines = [('benchmark', line(52, 65)), ('Common', line(53, 65)), ('Rare', line(54, 65))]
+        self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], lines)], ['trumpet', 'trumpet', 'euphonium'])
+        lines = [('benchmark', line(51, 65)), ('Common', line(52, 65)), ('Rare', line(54, 65))]     # D#3 is below it
         self.assertEqual([x[1] for x in F.assign(F.QUARTETS['ttbb-brass'], lines)], ['euphonium', 'trumpet', 'trumpet'])
 
 

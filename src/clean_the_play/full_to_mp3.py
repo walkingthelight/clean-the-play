@@ -65,7 +65,7 @@ INSTRUMENTS = {
     'english-horn': ('English Horn', (52, 81), 'wind.reed.english-horn', 70, 'Muse Woodwinds', 'English Horn', '125', 'winds.oboe.english'),
     'bassoon': ('Bassoon', (34, 75), 'wind.reed.bassoon', 71, 'Muse Woodwinds', 'Bassoon', '133', 'winds.bassoon'),
     'euphonium': ('Euphonium', (40, 70), 'brass.euphonium', 59, 'Muse Brass', 'Euphonium', '116', 'winds.euphonium'),
-    'trumpet': ('Trumpet', (54, 82), 'brass.trumpet.bflat', 57, 'Muse Brass', 'Trumpet', '110', 'winds.trumpet'),   # to the range PDF's extreme Bb5
+    'trumpet': ('Trumpet', (52, 82), 'brass.trumpet.bflat', 57, 'Muse Brass', 'Trumpet', '110', 'winds.trumpet'),   # sounding: E3 (written F#3) to Bb5 (written C6)
     'bass-trombone': ('Bass Trombone', (34, 65), 'brass.trombone.bass', 58, 'Muse Brass', 'Bass Trombone', '113', 'winds.trombone.bass'),
 }
 
@@ -78,7 +78,7 @@ QUARTETS = {
     'ssaa-strings': ['violin', 'violin2', 'violas', 'cello'],
     'ssaa-sax-brass': ['soprano', 'alto', 'tenor', 'euphonium'],     # the mix was soprano sax/flugelhorn, flugelhorn/alto, alto, euphonium/tenor
     # trumpets on top (they stand in for the sheet's flugelhorn), euphoniums underneath, bass trombone at the bottom. A line with a note
-    # below the trumpet's F#3 goes to the next slot that can play it.
+    # below the trumpet's E3 goes to the next slot that can play it.
     'ttbb-brass': ['trumpet', 'trumpet', 'euphonium', 'euphonium', 'bass-trombone'],
     'ttbb-chamber': ['viola', 'violas', 'bassoon', 'cello'],
     'ttbb-sax': ['alto', 'tenor', 'tenor', 'baritone'],
