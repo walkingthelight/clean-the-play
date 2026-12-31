@@ -50,6 +50,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 
 from . import paths
 from .align_lib import parse_score
@@ -239,10 +240,18 @@ def run_pending(list_only, out_dir, report_dir, log_path, plays_dir, benchmarks_
         print("\nBAD RUNS (over 40% skipped, usually an unusable play, not a tool fault):\n  " + "\n  ".join(bad_runs))
 
 
+def new_aside_folder(out_dir):
+    """A new, empty folder under out_dir/_set_aside for this run, so nothing set aside earlier is ever written over."""
+    base = os.path.join(out_dir, '_set_aside')
+    os.makedirs(base, exist_ok=True)
+    return tempfile.mkdtemp(prefix=datetime.datetime.now().strftime('%Y-%m-%d_%H%M%S_'), dir=base)
+
+
 def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs=(), list_only=False):
     """Transcribe the filed plays again, each against its song's benchmark as it is now, replacing the transcripts, dedupes and reports.
     songs: only these (default all). The plays are only read and the log is not touched. A transcript kept in out_dir/_best stays there.
-    A play in which nothing aligns any more loses its old transcript and dedupe. Returns the names of the songs that could not be done.
+    When nothing in a play aligns any more, its old transcript, _best copy and dedupe are moved to a new folder under out_dir/_set_aside,
+    never deleted. Returns the names of the songs that could not be done.
     list_only: print the songs and plays that would be redone, then stop; nothing is converted or written."""
     benches = {ledger.song_key(b): b for b in ledger.pick_benchmarks(ledger._listed(benchmarks_dir, ledger.BENCH_EXTS))}
     by_song = {}
@@ -265,7 +274,7 @@ def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs
     for d in (out_dir, dedupe_dir, report_dir):
         os.makedirs(d, exist_ok=True)
     readable = bench_convert.resolve([os.path.join(benchmarks_dir, benches[s]) for s in by_song if s in benches], strict=False)
-    failed = []
+    failed, aside = [], None
     for i, (song, plays) in enumerate(sorted(by_song.items()), 1):
         print(f"\n[{i}/{len(by_song)}] {song}: {len(plays)} play(s)")
         bench = os.path.join(benchmarks_dir, benches[song]) if song in benches else None
@@ -285,9 +294,14 @@ def regenerate(plays_dir, benchmarks_dir, out_dir, dedupe_dir, report_dir, songs
             stem = os.path.splitext(st['play'])[0]
             new, best = os.path.join(out_dir, f"{stem}.mxl"), os.path.join(out_dir, '_best', f"{stem}.mxl")
             if not st['output']:
-                for old in (new, best, os.path.join(dedupe_dir, f"{stem} dedup.mxl")):
-                    if os.path.exists(old):
-                        os.remove(old)
+                olds = [(old, sub) for old, sub in ((new, ''), (best, '_best'), (os.path.join(dedupe_dir, f"{stem} dedup.mxl"), ''))
+                        if os.path.exists(old)]
+                if olds:
+                    aside = aside or new_aside_folder(out_dir)
+                    for old, sub in olds:
+                        os.makedirs(os.path.join(aside, sub), exist_ok=True)
+                        shutil.move(old, os.path.join(aside, sub, os.path.basename(old)))
+                    print(f"  nothing aligns any more in {stem}: its old files were moved to {aside}, not deleted")
             elif os.path.exists(best):
                 os.replace(new, best)
     if failed:

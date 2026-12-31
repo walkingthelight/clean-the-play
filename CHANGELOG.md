@@ -2,6 +2,10 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2026-12-30
+### Fixed
+- `--regenerate` deleted a play's transcript, its `_best` copy and its dedupe when nothing in the play lined up with the benchmark any more. They are now moved to a new folder under the output folder's `_set_aside`, and the run says so. Nothing is deleted.
+
 ## 2026-12-29
 ### Fixed
 - `--regenerate --list` ignored `--list` and redid every song. It now only shows what would be redone and writes nothing.
