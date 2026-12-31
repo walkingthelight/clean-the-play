@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -108,6 +109,69 @@ class BenchmarkRule(unittest.TestCase):
     def test_matching_pitch_class_stays_common(self):
         common, _, _, stats = vote([take(f"t{i}", (0, 72)) for i in range(4)], bench={0: 0})
         self.assertEqual((len(common), stats['moved_not_score']), (1, 0))
+
+
+class MinimumTakes(unittest.TestCase):
+    """A song can ask that a note have two takes to get into Common or Rare from a given bar on."""
+
+    def takes(self):
+        # bars 1 and 2: every take plays middle C; one take alone also plays a C sharp with it
+        return [take('t0', (0, 60), (16, 60), (0, 61), (16, 61))] + [take(f"t{i}", (0, 60), (16, 60)) for i in (1, 2, 3)]
+
+    def pitches(self, chords):
+        return {c['on']: c['pitches'] for c in chords}
+
+    def vote(self, takes, **rule):
+        common, rare, unique, _ = F.tiered_vote(takes, BARS[0], BARS[1], {}, 0.5, 0.2, 1, **rule)
+        return self.pitches(common), [(r['on'], r['pitch']) for r in rare], [(u['on'], u['pitch']) for u in unique]
+
+    def test_a_lone_note_moves_to_unique_from_the_bar_on_and_nothing_is_lost(self):
+        self.assertEqual(self.vote(self.takes())[1:], ([(0, 61), (16, 61)], []))        # without a rule: one take in four is enough
+        common, rare, unique = self.vote(self.takes(), min_takes=2, from_bar=2)
+        self.assertEqual(common, {0: [60], 16: [60]})
+        self.assertEqual((rare, unique), ([(0, 61)], [(16, 61)]))
+
+    def test_a_lone_note_does_not_reach_common_either(self):
+        takes = [take('t0', (0, 60), (0, 61)), take('t1', (0, 60))]                      # one of two takes is 50%
+        common, rare, unique = self.vote(takes, min_takes=2)
+        self.assertEqual((common, rare, unique), ({0: [60]}, [], [(0, 61)]))
+
+    def test_the_rule_never_costs_a_note_that_has_enough_takes(self):
+        takes = [take('t0', (0, 60), (0, 52)), take('t1', (0, 52))]                      # the lone C is the melody's note, on top
+        common, _, unique, stats = F.tiered_vote(takes, BARS[0], BARS[1], {0: 0}, 0.5, 0.2, 1, min_takes=2)
+        self.assertEqual((self.pitches(common), [u['pitch'] for u in unique], stats['moved_not_score']), ({0: [52]}, [60], 0))
+
+    def test_a_pickup_is_not_counted_as_bar_one(self):
+        part = ET.fromstring('<part><measure number="0" implicit="yes"/><measure number="1"/></part>')
+        self.assertEqual(F.rule_for(dict(min_takes=2, from_bar=34), part), dict(min_takes=2, from_bar=35))
+        plain = ET.fromstring('<part><measure number="1"/><measure number="2"/></part>')
+        self.assertEqual(F.rule_for(dict(min_takes=2, from_bar=34), plain), dict(min_takes=2, from_bar=34))
+        self.assertEqual(F.rule_for({}, part), {})
+
+    def test_a_bad_rules_file_stops_an_all_run_and_an_unknown_song_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'take_rules.json'
+            f.write_text('not json')
+            with mock.patch.object(F.paths, 'CLEAN_THE_PLAY_TAKE_RULES', f), \
+                    mock.patch.object(F, 'find_transcripts', return_value={'tall-pines': []}), \
+                    mock.patch.object(sys, 'argv', ['x', '--all', '--out', d]):
+                with self.assertRaises(SystemExit) as stop:
+                    F.main()
+                self.assertIn('take_rules.json', str(stop.exception.code))
+            f.write_text('{"Tall Pines": {"min_takes": 2}}')
+            self.assertEqual(F.unknown_rules({'tall-pines': []}, f), ['Tall Pines'])
+
+    def test_the_rule_is_read_per_song_and_other_songs_keep_the_old_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'take_rules.json'
+            f.write_text('{"tall-pines": {"min_takes": 2, "from_bar": 9}}')
+            self.assertEqual(F.take_rule('tall-pines', f), dict(min_takes=2, from_bar=9))
+            self.assertEqual(F.take_rule('other-song', f), {})
+            self.assertEqual(F.take_rule('tall-pines', Path(d) / 'absent.json'), {})
+            for bad in ('{"tall-pines": {"min_take": 2}}', '{"tall-pines": {"min_takes": 0}}', '{"tall-pines": 2}', 'not json'):
+                f.write_text(bad)
+                with self.assertRaises(SystemExit, msg=bad):
+                    F.take_rule('tall-pines', f)
 
 
 class Files(unittest.TestCase):

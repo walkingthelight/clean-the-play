@@ -3,8 +3,12 @@ Code-only. Newest first. Carried over from the Personal Archaeology scripts repo
 
 
 ## 2026-12-31
+
 ### Fixed
 - The trumpet's lowest note was its written F#3 used as a sounding pitch. A B flat trumpet sounds a step lower, so the range is now E3 to Bb5 sounding, and a line that touches F3 or E3 stays on a trumpet.
+
+### Added
+- Full takes: a song can require a minimum number of takes for a note to reach Common or Rare from a given bar on (`take_rules.json` in the project folder). Notes below it go to Unique. Songs without a rule are unchanged.
 
 ## 2026-12-30
 ### Fixed
