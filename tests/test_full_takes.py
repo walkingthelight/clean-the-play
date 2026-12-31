@@ -28,6 +28,27 @@ def vote(takes, bench=None, common=0.5, rare=0.2, tol=1):
     return F.tiered_vote(takes, BARS[0], BARS[1], bench or {}, common, rare, tol)
 
 
+class RepeatedStrikes(unittest.TestCase):
+    def test_a_struck_again_note_ends_where_the_next_strike_starts(self):
+        takes = [take('a', (0, 60), (1, 60))] + [take(n, (0, 60)) for n in 'bcde']
+        for _, _, ev in takes:
+            for e in ev:
+                e['dur'] = 8
+        takes[0][2][0]['dur'], takes[0][2][1]['dur'] = 1, 7
+        common, rare, _, _ = F.tiered_vote(takes, [0], [16], {}, 0.5, 0.2)
+        self.assertEqual([(c['on'], c['dur'], c['pitches']) for c in common], [(0, 1, [60])])
+        self.assertEqual([(n['on'], n['dur'], n['pitch']) for n in rare], [(1, 7, 60)])
+
+    def test_one_strike_keeps_its_length_beside_other_pitches(self):
+        takes = [take(n, (0, 60), (1, 62)) for n in 'abc']
+        for _, _, ev in takes:
+            for e in ev:
+                e['dur'] = 4
+        common, _, _, _ = F.tiered_vote(takes, [0], [16], {}, 0.5, 0.2)
+        self.assertEqual(common[0]['dur'], 1)      # as before: a chord ends where the next chord starts
+        self.assertEqual(common[1]['dur'], 4)
+
+
 class Clustering(unittest.TestCase):
     def test_near_onsets_are_one_note_and_each_take_votes_once(self):
         takes = [take('a', (0, 60)), take('b', (1, 60)), take('c', (0, 60), (1, 60))]

@@ -203,6 +203,16 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
                 for pitch in [p for p, voters in tier[on].items() if len({ti for ti, _ in voters}) < min_takes]:
                     rest.append((on, pitch, tier[on].pop(pitch), False))
 
+    struck = {}                                 # pitch -> its onsets in Common and Rare
+    for tier in tiers.values():
+        for on, notes in tier.items():
+            for pitch in notes:
+                struck.setdefault(pitch, []).append(on)
+
+    def until_restruck(on, pitch, d):
+        """d, ending early when the same pitch is struck again within tol: the two strikes never sound over each other."""
+        return min([d] + [o - on for o in struck.get(pitch, ()) if 0 < o - on <= min(tol, d - 1)])
+
     def chords(tier):
         ons = sorted(o for o in tier if tier[o])
         out = []
@@ -211,6 +221,7 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
             d = dt.median_length(durs)
             if i + 1 < len(ons):
                 d = tidy(min(d, ons[i + 1] - on))
+            d = min(until_restruck(on, pitch, d) for pitch in tier[on])
             out.append(dict(on=on, dur=d, pitches=sorted(tier[on])))
         return out
 
@@ -218,7 +229,7 @@ def tiered_vote(takes, bar_starts, bar_lens, bench_attacks, common_at, rare_at, 
         out = []
         for on in sorted(tier):
             for pitch, voters in sorted(tier[on].items()):
-                d = dt.median_length([e['dur'] for _, e in voters])
+                d = until_restruck(on, pitch, dt.median_length([e['dur'] for _, e in voters]))
                 out.append(dict(on=on, dur=d, pitch=pitch, takes={takes[ti][0] for ti, _ in voters}, notscore=False, opt=False))
         return out
 
@@ -630,6 +641,7 @@ def main():
               + f"; benchmark match: {st['bench_held']} held to the melody's length ({st['bench_hold_stopped']} stopped at the next note), "
                 f"{st['bench_resplit']} written with the melody's splits"
                 + clef_note(st['clefs'])
+              + (f"; WARNING: {st['piano_lanes_over']} line(s) of the Piano part did not fit in four voices and were left out" if st.get('piano_lanes_over') else '')
               + (f"; this song's rule: {st['take_rule']['min_takes']} takes needed from bar {st['take_rule']['from_bar']}" if st['take_rule'] else ''))
 
     if skipped:
