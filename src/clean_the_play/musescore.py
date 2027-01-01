@@ -4,6 +4,7 @@ MuseScore's command line plays an imported .mxl with its default soundfont, beca
 audiosettings.json, which only a .mscz carries. So the export converts each .mxl to a temporary .mscz (one launch, job file `-j`),
 writes the Muse Sounds settings into it, then exports the .mscz to MP3 (a second launch). full_to_mp3.py does exactly that. Needs
 MuseScore 4 with the Muse Sounds packs installed (Muse Hub); without them MuseScore falls back to its soundfont.
+Inside a sandbox that cannot start programs, the work is asked of its runner instead (sandbox_musescore.py).
 """
 import json
 import shutil
@@ -11,7 +12,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from . import paths
+from . import paths, sandbox_musescore
 
 MSCORE = Path(paths.musescore_path())
 
@@ -92,6 +93,9 @@ def set_score_sounds(mscz, melody_sounds, name='Piano', backup_programs=None):
 
 
 def run_jobs(jobs, job_file):
+    if sandbox_musescore.box():
+        sandbox_musescore.convert(jobs)
+        return
     job_file.write_text(json.dumps([{'in': str(a), 'out': str(b)} for a, b in jobs]))
     subprocess.run([str(MSCORE), '-j', str(job_file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
@@ -119,6 +123,28 @@ def reset_beams(mscz):
             z.writestr(i, d)
 
 
+def set_style(mscz):
+    """Write the standard style's values into a .mscz. MuseScore's command line takes them with -S; a sandbox's request has
+    no place for a style file."""
+    import re
+    wanted = re.findall(r'<(\w+)>([^<]*)</\1>', STYLE)
+    with zipfile.ZipFile(mscz) as z:
+        items = [(i, z.read(i.filename)) for i in z.infolist()]
+    with zipfile.ZipFile(mscz, 'w', zipfile.ZIP_DEFLATED) as z:
+        for i, d in items:
+            if i.filename.endswith('score_style.mss'):
+                t = d.decode('utf-8')
+                for tag, value in wanted:
+                    new = f'<{tag}>{value}</{tag}>'
+                    t, found = re.subn(f'<{tag}>[^<]*</{tag}>', new, t)
+                    if not found:
+                        t = t.replace('</Style>', new + '\n</Style>')
+                d = t.encode('utf-8')
+            z.writestr(i, d)
+        if not any(i.filename.endswith('score_style.mss') for i, _ in items):
+            z.writestr('score_style.mss', STYLE)
+
+
 def _convert(jobs, tmp, style=False):
     """Convert [(source, target)] with MuseScore. Starting MuseScore takes far longer than a conversion, so they all go in one launch; a file that
     launch did not make (one bad score can stop the rest) gets a launch of its own. Each result is made in a folder of its own in
@@ -133,14 +159,20 @@ def _convert(jobs, tmp, style=False):
     for _, _, made in todo:
         made.parent.mkdir(exist_ok=True)
         made.unlink(missing_ok=True)
-    if len(todo) > 1:
-        job_file = tmp / 'convert.json'
-        job_file.write_text(json.dumps([{'in': str(a), 'out': str(made)} for a, _, made in todo]))
-        subprocess.run([str(MSCORE), '-f', *extra, '-j', str(job_file)], capture_output=True)
+    if sandbox_musescore.box():
+        for made in sandbox_musescore.convert([(a, made) for a, _, made in todo]):
+            if style:
+                set_style(made)
+    else:
+        if len(todo) > 1:
+            job_file = tmp / 'convert.json'
+            job_file.write_text(json.dumps([{'in': str(a), 'out': str(made)} for a, _, made in todo]))
+            subprocess.run([str(MSCORE), '-f', *extra, '-j', str(job_file)], capture_output=True)
+        for a, _, made in todo:
+            if not made.exists():
+                subprocess.run([str(MSCORE), '-f', *extra, '-o', str(made), str(a)], capture_output=True)
     done = set()
-    for a, b, made in todo:
-        if not made.exists():
-            subprocess.run([str(MSCORE), '-f', *extra, '-o', str(made), str(a)], capture_output=True)
+    for _, b, made in todo:
         if made.exists():
             if b.suffix == '.mscz':
                 reset_beams(made)

@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import paths
+from . import paths, sandbox_musescore
 
 MSCORE = paths.musescore_path()
 
@@ -39,6 +39,9 @@ def cached_path(mscz, cache_dir):
 
 def _run_musescore(jobs):
     """jobs: [(in, out)]. One MuseScore launch for all of them (MuseScore's own messages are discarded)."""
+    if sandbox_musescore.box():
+        sandbox_musescore.convert(jobs)
+        return
     if not os.path.exists(MSCORE):
         raise SystemExit(f"MuseScore 4 not found at {MSCORE}; it is needed to read .mscz benchmarks (set CTP_MUSESCORE) "
                          f"(or give the benchmark as .mxl)")

@@ -2,6 +2,11 @@
 Code-only. Newest first. Carried over from the Personal Archaeology scripts repo CHANGELOG (Clean the Play entries only).
 
 
+## 2027-01-01
+
+### Added
+- MuseScore also works from inside a sandbox that lets no program be started: the conversions and MP3 exports are asked of the sandbox's runner, under made-up file names. Outside such a sandbox nothing changes. There, one score MuseScore cannot read still skips only that score, but the runner may mark the whole run as failed.
+
 ## 2026-12-31
 
 ### Fixed
