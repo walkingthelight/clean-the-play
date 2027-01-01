@@ -18,13 +18,13 @@ def plain_clusters(items, tol):
     while left:
         center = max(sorted({e['on'] for _, e in left}),
                      key=lambda c: (len({ti for ti, e in left if abs(e['on'] - c) <= tol}), -c))
-        near = {}                                  # each take gives its nearest strike of a pitch; its other strikes stay
+        near = {}                                  # each take gives its nearest strike of a note name; its other strikes stay
         for ti, e in left:
             if abs(e['on'] - center) <= tol:
-                near.setdefault((ti, e['pitch']), []).append(e['on'])
+                near.setdefault((ti, e['pitch'] % 12), []).append(e['on'])
         near = {k: min(v, key=lambda on: (abs(on - center), on)) for k, v in near.items()}
-        grab = [(ti, e) for ti, e in left if near.get((ti, e['pitch'])) == e['on']]
-        left = [x for x in left if near.get((x[0], x[1]['pitch'])) != x[1]['on']]
+        grab = [(ti, e) for ti, e in left if near.get((ti, e['pitch'] % 12)) == e['on']]
+        left = [x for x in left if near.get((x[0], x[1]['pitch'] % 12)) != x[1]['on']]
         yield center, grab
 
 
@@ -34,7 +34,7 @@ class OnsetClusters(unittest.TestCase):
         for trial in range(300):
             takes = rng.randint(1, 9)
             span = rng.choice([6, 20, 80])
-            items = [(rng.randrange(takes), dict(on=rng.randrange(span), pitch=rng.choice((60, 72)), id=k)) for k in range(rng.randint(1, 60))]
+            items = [(rng.randrange(takes), dict(on=rng.randrange(span), pitch=rng.choice((60, 72, 64)), id=k)) for k in range(rng.randint(1, 60))]
             for tol in (0, 1, 2, 3):
                 got = [(c, [e['id'] for _, e in g]) for c, g in dedupe_takes.onset_clusters(items, tol)]
                 want = [(c, [e['id'] for _, e in g]) for c, g in plain_clusters(items, tol)]
