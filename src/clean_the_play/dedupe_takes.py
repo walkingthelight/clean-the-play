@@ -125,9 +125,9 @@ def home_pitch(pc, ref):
 
 def onset_clusters(items, tol):
     """Greedy clusters of notes by onset. items: [(take index, event)] (events have 'on' and 'pitch'). Yields (center, members): the
-    center is the onset that the most takes have a note within `tol` of (ties: the earlier); the members are one strike of each pitch
-    from each take, the nearest to the center (ties: the earlier), in their original order. They are removed and the next center is
-    chosen from what is left, so a take that strikes a pitch twice within `tol` keeps both strikes: the second one joins or starts
+    center is the onset that the most takes have a note within `tol` of (ties: the earlier); the members are, from each take, its strike
+    of each note name nearest to the center (ties: the earlier; every octave struck at that onset), in their original order. They are removed and the next center is
+    chosen from what is left, so a take that strikes a note twice within `tol`, in the same octave or not, keeps both: the second one joins or starts
     another cluster. (The same pitch written twice at one onset, in two voices, is one strike.) Scores are kept and only the ones a
     removal can change are recomputed, so this is fast on the full set of a song's takes."""
     order = sorted(range(len(items)), key=lambda k: items[k][1]['on'])
@@ -144,7 +144,7 @@ def onset_clusters(items, tol):
     while cand:
         center = max(cand, key=lambda c: (cand[c], -c))
         near = {}                                                   # (take, pitch) -> the onset of its nearest strike
-        strike = lambda p: (items[order[p]][0], items[order[p]][1]['pitch'])        # noqa: E731
+        strike = lambda p: (items[order[p]][0], items[order[p]][1]['pitch'] % 12)   # noqa: E731
         for p in window(center):                                    # in time order, so a tie keeps the earlier
             if alive[p] and (strike(p) not in near or abs(ons[p] - center) < abs(near[strike(p)] - center)):
                 near[strike(p)] = ons[p]
@@ -163,7 +163,7 @@ def fold_notes(takes, tol, bench_notes):
     """{(onset, written pitch): [(take index, event)]} with octaves folded (see the module docstring). Notes of one pitch class
     whose onsets are within `tol` sixteenths are one note (the onset most takes share is its onset; ties: the earlier) and a take
     votes once for it; a second strike by the same take is another note (onset_clusters). A take's own extra octaves of that pitch
-    class are separate notes keyed by their written pitch."""
+    class struck at that onset are separate notes keyed by their written pitch."""
     by_pc = {}
     for ti, (_, _, ev) in enumerate(takes):
         for e in ev:

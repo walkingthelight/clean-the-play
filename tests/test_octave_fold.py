@@ -61,7 +61,7 @@ class Folding(unittest.TestCase):
         takes = [take('a', (0, 60)), take('b', (1, 60)), take('c', (0, 60), (1, 48))]
         notes = D.fold_notes(takes, 1, BENCH)
         self.assertEqual([ti for ti, _ in notes[(0, 60)]], [0, 1, 2])
-        self.assertEqual(sorted(k for k in notes if k != (0, 60)), [(0, 48)])     # c's second octave is a doubling
+        self.assertEqual(sorted(k for k in notes if k != (0, 60)), [(1, 60)])     # c struck it again later: a second note
 
 
 class Voting(unittest.TestCase):

@@ -80,6 +80,15 @@ class RepeatedStrikes(unittest.TestCase):
         common, rare = self.vote([(0, 60, 0.5)], [(0.5, 60, 4)], [(0, 60, 1)])
         self.assertEqual(self.piano_lengths(common, rare)[:2], [(0, 48, 0.5), (0, 60, 0.5)])
 
+    def test_a_second_strike_in_another_octave_keeps_its_own_onset(self):
+        takes = [take('a', (0, 72), (1, 60)), take('b', (0, 72), (1, 60))]
+        notes = F.dt.fold_notes(takes, 1, [(0, 72)])
+        self.assertEqual(sorted(notes), [(0, 72), (1, 72)])          # two strikes, not an octave pair on the first onset
+
+    def test_two_octaves_struck_together_stay_together(self):
+        takes = [take('a', (0, 60), (0, 72)), take('b', (0, 60), (0, 72))]
+        self.assertEqual(sorted(F.dt.fold_notes(takes, 1, [(0, 72)])), [(0, 60), (0, 72)])
+
     def test_a_strike_farther_than_the_tolerance_changes_nothing(self):
         common, rare = self.vote([(0, 60, 1)], [(3, 60, 4)], [(0, 60, 8)], tol=2)
         self.assertNotIn('short', common[0])
